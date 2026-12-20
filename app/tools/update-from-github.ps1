@@ -5,14 +5,19 @@ param([Parameter(Mandatory)][string]$Studio,[switch]$CheckOnly)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $Studio).Path
 $repo='JasonRuS/Anime-Upscale-Studio'
-$current=Get-ChildItem -LiteralPath $root -File | Where-Object Name -Match '^AnimeUpscaleStudio(-v\d+\.\d+\.\d+)?\.exe$' |
-    ForEach-Object { [version]$_.VersionInfo.ProductVersion } |Sort-Object -Descending |Select-Object -First 1
-if(!$current){throw 'Choose the folder containing AnimeUpscaleStudio.exe'}
+# Ignore retired EXEs left in the folder for rollback.
+$versions=@(Get-ChildItem -LiteralPath $root -File | Where-Object Name -Match '^AnimeUpscaleStudio(-v\d+\.\d+\.\d+)?\.exe$' |
+    ForEach-Object { [version]$_.VersionInfo.ProductVersion })
+if(!$versions.Count){throw 'Choose the folder containing AnimeUpscaleStudio.exe'}
+$current=$versions | Where-Object { $_.ToString(3) -notin '4.2.0','4.3.0','4.4.0' } |
+    Sort-Object -Descending | Select-Object -First 1
+if(!$current){$current=[version]'0.0.0'}
 $raw=gh api "repos/$repo/releases/latest" --hostname github.com
 if($LASTEXITCODE){throw 'Sign in with gh auth login and check repository access'}
 $release=$raw|ConvertFrom-Json
 if($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v(\d+\.\d+\.\d+)$'){throw 'Invalid release'}
 $v=$Matches[1]
+if($v -in '4.2.0','4.3.0','4.4.0'){throw 'Legacy release cached by GitHub. Try again later.'}
 "Installed $current / Latest $v"
 if($CheckOnly -or [version]$v -le $current){return}
 $name="AnimeUpscaleStudio-v$v.exe"

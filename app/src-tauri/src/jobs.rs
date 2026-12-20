@@ -2662,7 +2662,7 @@ async fn run_chunked_aji(
         if cancelled.load(Ordering::SeqCst) { return Err("cancelled".into()); }
         let mut hash = Sha256::new();
         hash.update(b"verified-segments-v2");
-        if adaptive {hash.update(b"adaptive-v6-neural");hash.update(shared_identity.as_bytes());}
+        if adaptive {hash.update(b"adaptive-v7-frame-metrics");hash.update(shared_identity.as_bytes());}
         hash.update(source.as_bytes());
         hash.update(serde_json::to_vec(&job.settings).map_err(|error| error.to_string())?);
         hash.update(serde_json::to_vec(stage_settings).map_err(|error| error.to_string())?);

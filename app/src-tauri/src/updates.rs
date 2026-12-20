@@ -48,7 +48,9 @@ fn parse(data: &serde_json::Value) -> Result<Release, String> {
     Ok(Release {
         current: CURRENT,
         version: tag.into(),
-        newer: v > semver::Version::parse(CURRENT).unwrap(),
+        // Do not offer a cached release from the retired numbering series.
+        newer: !matches!(tag, "4.2.0" | "4.3.0" | "4.4.0")
+            && v > semver::Version::parse(CURRENT).unwrap(),
         size,
         digest: digest.to_ascii_lowercase(),
     })
@@ -202,6 +204,12 @@ pub async fn download_studio(
 fn rejects_unverified_releases() {
     let mut data = serde_json::json!({"draft":false,"prerelease":false,"tag_name":"v99.1.0","assets":[{"name":"AnimeUpscaleStudio-v99.1.0.exe","size":18000000,"digest":format!("sha256:{}","a".repeat(64))}]});
     assert!(parse(&data).unwrap().newer);
+    for old in ["4.2.0", "4.3.0", "4.4.0", CURRENT] {
+        let mut stale = data.clone();
+        stale["tag_name"] = format!("v{old}").into();
+        stale["assets"][0]["name"] = format!("AnimeUpscaleStudio-v{old}.exe").into();
+        assert!(!parse(&stale).unwrap().newer);
+    }
     data["prerelease"] = true.into();
     assert!(parse(&data).is_err());
     data["prerelease"] = false.into();

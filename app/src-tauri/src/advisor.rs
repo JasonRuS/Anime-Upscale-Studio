@@ -250,7 +250,6 @@ pub async fn analyze_source(ffmpeg: &Path, media: &MediaInfo, en: bool) -> Resul
             if r.thin_lines {hints.push(if en {"fine lines"} else {"тонкие линии"});}
             if !r.faces.is_empty() {hints.push(if en {"faces"} else {"лица"});}
             if r.text_like {hints.push(if en {"possible text"} else {"возможный текст"});}
-            if r.possible_cgi {hints.push(if en {"smooth shading, possibly CGI"} else {"плавные градиенты, возможно CGI"});}
             if r.flicker>=3. {hints.push(if en {"brightness fluctuations"} else {"перепады яркости"});}
             if !hints.is_empty() && v.height>=720 {
                 suggested_model=Some("hd-balanced".into());

@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "anime-upscale-studio"
-version = "4.4.0"
+version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
