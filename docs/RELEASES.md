@@ -2,10 +2,12 @@
 
 В «Компонентах» можно включить проверку при открытии раздела или запустить её вручную. Studio запрашивает последний стабильный релиз через GitHub API. После нажатия кнопки загрузки повторно проверяются версия и SHA-256. Программа сохраняет отдельный EXE рядом с действующим, сохраняя общую папку data. Закройте старую версию и запустите новую. Для возврата откройте предыдущий EXE. Перед переходом сделайте копии data/settings и data/queue.
 
-Встроенная проверка обращается к публичному GitHub без ключей. Для закрытого репозитория откройте [Releases](https://github.com/JasonRuS/Anime-Upscale-Studio/releases) под своим аккаунтом или выполните из папки Studio команду с авторизованным GitHub CLI.
+Встроенная проверка обращается к публичному GitHub без ключей. Для закрытого репозитория откройте [Releases](https://github.com/JasonRuS/Anime-Upscale-Studio/releases) под своим аккаунтом или выполните из корня репозитория команды в PowerShell 7.2+ с GitHub CLI.
 
 ```powershell
-gh release download --repo JasonRuS/Anime-Upscale-Studio --pattern 'AnimeUpscaleStudio-v*.exe'
+gh auth login
+./app/tools/update-from-github.ps1 -Studio 'D:\Programs\AnimeUpscaleStudio' -CheckOnly
+./app/tools/update-from-github.ps1 -Studio 'D:\Programs\AnimeUpscaleStudio'
 ```
 
 Сверьте Get-FileHash с SHA256SUMS.txt из того же релиза. Суммы проверяют целостность загрузки. Установщик не проверяет независимую подпись издателя. Для перехода на другую комплектацию распакуйте ZIP в новую папку. Для проверки архива и установки в соседнюю папку также доступен [Update-Studio.ps1](../distribution/Update-Studio.ps1).

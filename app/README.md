@@ -52,15 +52,15 @@ npx tauri build --no-bundle
 powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
   -Variant Full `
   -Exe "$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe" `
-  -Out "..\release\v3.0.1\Full\AnimeUpscaleStudio" `
-  -Zip "..\release\v3.0.1\AnimeUpscaleStudio-v3.0.1-Full-Portable-win-x64.zip"
+  -Out "..\release\v4.2.0\Full\AnimeUpscaleStudio" `
+  -Zip "..\release\v4.2.0\AnimeUpscaleStudio-v4.2.0-Full-Portable-win-x64.zip"
 
 # Облегчённая сборка Light + ZIP
 powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
   -Variant Light `
   -Exe "$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe" `
-  -Out "..\release\v3.0.1\Light\AnimeUpscaleStudio" `
-  -Zip "..\release\v3.0.1\AnimeUpscaleStudio-v3.0.1-Light-Portable-win-x64.zip"
+  -Out "..\release\v4.2.0\Light\AnimeUpscaleStudio" `
+  -Zip "..\release\v4.2.0\AnimeUpscaleStudio-v4.2.0-Light-Portable-win-x64.zip"
 ```
 
 Для Authenticode-подписи используйте доверенный сертификат издателя из `Cert:\CurrentUser\My`. Подпишите release-бинарник один раз перед упаковкой, чтобы EXE в обоих архивах совпадали по SHA-256. Упаковщик также поддерживает `-SigningCertificateThumbprint` и `-TimestampServer` для подписи отдельной поставки.

@@ -7,7 +7,7 @@
     <a href="LICENSE"><img alt="GPL-3.0-or-later" src="https://img.shields.io/badge/Studio-GPL_3.0+-C95470?style=flat-square"></a>
     <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-39686E?style=flat-square">
   </p>
-  <p><a href="../../releases/latest"><b>Скачать для Windows</b></a> · <a href="app/README.md">Сборка</a> · <a href="docs/RELEASES.md">Обновления</a> · <a href="distribution/NOTICE.txt">Авторы и лицензии</a></p>
+  <p><a href="https://github.com/JasonRuS/Anime-Upscale-Studio/releases/latest"><b>Скачать для Windows</b></a> · <a href="app/README.md">Сборка</a> · <a href="docs/RELEASES.md">Обновления</a> · <a href="distribution/NOTICE.txt">Авторы и лицензии</a></p>
 </div>
 
 ![Стартовый экран Studio](docs/images/welcome.png)
@@ -17,7 +17,7 @@
 
 ## Какую сборку выбрать
 
-| [Скачать из Releases](../../releases/latest) | Для кого |
+| [Скачать из Releases](https://github.com/JasonRuS/Anime-Upscale-Studio/releases/latest) | Для кого |
 |---|---|
 | **Full Portable** | Первый запуск без загрузки базовых моделей и FFmpeg. Дополнительные модели и TensorRT устанавливаются отдельно. |
 | **Light Portable** | Небольшой архив. После запуска выберите необходимые пакеты в «Компонентах». |
@@ -34,6 +34,8 @@
 | **Smart** | Посмотреть рекомендации по исходнику и перенести выбранные настройки на совместимые серии. |
 | **Studio** | Собрать цепочку обработки, выбрать модель, сравнить кадры шторкой и настроить экспорт. |
 | **Expert** | Проверить движки на собственном видео, настроить интерполяцию и оценить расход видеопамяти. |
+
+Для обновления из закрытого репозитория используйте [скрипт с GitHub CLI](docs/RELEASES.md). Встроенная проверка без авторизации рассчитана на публичные выпуски.
 
 ### Контроль результата
 
