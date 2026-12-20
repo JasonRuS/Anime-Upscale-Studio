@@ -164,6 +164,7 @@ export function normalizeRenderSettings(
     restore: { ...base.restore, ...(raw.restore ? structuredClone(raw.restore) : {}) },
     mastering: { ...base.mastering, ...(raw.mastering ? structuredClone(raw.mastering) : {}) },
     encode: { ...base.encode, ...(raw.encode ? structuredClone(raw.encode) : {}) },
+    qc_balanced_seconds: [],
     episode_overrides: raw.episode_overrides ? structuredClone(raw.episode_overrides) : {},
   };
   if (!next.episode_overrides || typeof next.episode_overrides !== "object") {

@@ -46,6 +46,25 @@ try {
  await page.waitForSelector(".advice-review",{timeout:3000});
  assert.equal(await page.$(".advice-review .btn-secondary"),null);
  assert(await page.$(".season-options button.btn-ghost"));
+ await page.evaluate(()=>{
+   const {render,media}=window.testStore.getState();
+   window.__TAURI_INTERNALS__={
+     invoke:async cmd=>cmd==="scan_quality"?Array(8).fill({model:"hd-balanced"}):null,
+     convertFileSrc:()=>"",transformCallback:()=>0
+   };
+   window.testStore.setState({render:{...render,adaptive_scenes:false,chain:[render.chain[0]],
+     episode_overrides:{[media[0].path]:{enabled:true,model:"manual"}}}});
+ });
+ await click(".season-options > .btn-secondary");
+ await click(".season-options details summary");
+ await click(".season-options details button");
+ await page.waitForFunction(()=>Object.keys(window.testStore.getState().render.episode_overrides).length===2,{timeout:3500});
+ const picked=await page.evaluate(()=>{
+   const {media,render}=window.testStore.getState();
+   delete window.__TAURI_INTERNALS__;
+   return media.map(m=>render.episode_overrides[m.path].model);
+ });
+ assert.deepEqual(picked,["manual","sd-compact"]);
  assert.deepEqual(errors,[]);
  console.log("Compatible batch, saved profile and incompatible source checks passed");
 } finally { console.log(errors); await browser.close(); }

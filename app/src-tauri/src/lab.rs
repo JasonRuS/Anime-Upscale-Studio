@@ -10,14 +10,137 @@ pub struct Reading {
     pub luma: f64,
     pub noise: f64,
     pub chroma: [f64;2],
+    pub face_tracks: Vec<Vec<[usize;2]>>,
+    pub subtitle_band: bool,
     pub faces: Vec<[usize;4]>,
     pub gradients: f64,
     pub edges: f64,
+    pub unstable_pct: f64,
     pub flicker: f64,
     pub text_like: bool,
     pub thin_lines: bool,
     pub possible_cgi: bool,
     pub model: &'static str,
+}
+
+// Local edge energy after a small translation search. A cut normally affects
+// just one neighbour, so require a transient change against both neighbours.
+fn unstable_edges(frames: &[&[u8]]) -> f64 {
+    let mut peak = 0.0_f64;
+    for trio in frames.windows(3) {
+        let mut changed = 0;
+        let mut total = 0;
+        for y in (3..H-14).step_by(12) {
+            for x in (3..W-14).step_by(12) {
+                let base = y*W+x;
+                let energy = |frame: &[u8], start: usize| {
+                    let mut sum = 0u32;
+                    for row in 0..10 {
+                        for col in 0..10 {
+                            let i = start+row*W+col;
+                            sum += frame[i].abs_diff(frame[i+1]).max(frame[i].abs_diff(frame[i+W])) as u32;
+                        }
+                    }
+                    sum
+                };
+                let aligned = |frame: &[u8]| {
+                    let mut best = (u32::MAX,base);
+                    for dy in -2isize..=2 {
+                        for dx in -2isize..=2 {
+                            let start = base.wrapping_add_signed(dy*W as isize+dx);
+                            let mut sad = 0;
+                            for i in [0,3,6,9] {
+                                for j in [0,3,6,9] {
+                                    let k = i*W+j;
+                                    sad += trio[1][base+k].abs_diff(frame[start+k]) as u32;
+                                }
+                            }
+                            if sad < best.0 || (sad == best.0 && start == base) {
+                                best = (sad,start);
+                            }
+                        }
+                    }
+                    energy(frame,best.1)
+                };
+                let mid = energy(trio[1],base);
+                let a = aligned(trio[0]);
+                let b = aligned(trio[2]);
+                if a.abs_diff(b)<400 && mid.abs_diff((a+b)/2)>900 {
+                    changed += 1;
+                }
+                total += 1;
+            }
+        }
+        peak = peak.max(100.*changed as f64/total as f64);
+    }
+    peak
+}
+
+#[test]
+fn edge_blink_excludes_pans_and_cuts() {
+    let stripes: Vec<u8> = (0..AREA).map(|i| if i%8<4 {200} else {20}).collect();
+    let mut shifted = stripes.clone();
+    shifted.rotate_left(1);
+    let gray = vec![110;AREA];
+    assert_eq!(unstable_edges(&[&stripes,&shifted,&stripes]),0.);
+    assert_eq!(unstable_edges(&[&stripes,&gray,&gray]),0.);
+    assert!(unstable_edges(&[&stripes,&gray,&stripes])>90.);
+}
+
+// Follow each detected crop only within this short burst. Match against
+// the initial template to avoid accumulating drift after a cut.
+fn track_face(frames: &[&[u8]], [x,y,w,h]: [usize;4]) -> Vec<[usize;2]> {
+    let mut path = vec![[x+w/2,y+h/2]];
+    let mut prev = (x,y);
+    let step = (w/12).max(1);
+    let coords: Vec<_> = (0..h).step_by(step).flat_map(|j|
+        (0..w).step_by(step).map(move |i|j*W+i)).collect();
+    for frame in frames.iter().skip(2) {
+        let mut best = (usize::MAX,usize::MAX,0,0);
+        for b in prev.1.saturating_sub(6)..=(prev.1+6).min(H-h) {
+            for a in prev.0.saturating_sub(6)..=(prev.0+6).min(W-w) {
+                let mut sad = 0;
+                for &k in &coords {
+                    sad += frames[1][y*W+x+k].abs_diff(frame[b*W+a+k]) as usize;
+                    if sad > best.0 {break;}
+                }
+                best = best.min((sad,a.abs_diff(prev.0)+b.abs_diff(prev.1),a,b));
+            }
+        }
+        if best.0 > 22*coords.len() {break;}
+        prev = (best.2,best.3);
+        path.push([best.2+w/2,best.3+h/2]);
+    }
+    path
+}
+
+fn subtitle_band(frames: &[&[u8]]) -> bool {
+    if frames.len()<6 {return false;}
+    let mut rows = 0;
+    for y in H*3/4..H-1 {
+        let mut strokes = 0;
+        for x in 12..W-12 {
+            let i = y*W+x;
+            if [frames[1],frames[frames.len()/2],frames[frames.len()-1]].iter().all(|f|
+                f[i]>180 && f[i-1].min(f[i+1])<95) {strokes+=1;}
+        }
+        rows = if strokes>=14 {rows+1} else {0};
+        if rows>=3 {return true;}
+    }
+    false
+}
+
+#[test]
+fn follows_translation_and_stops_at_cut() {
+    let pixels: Vec<u8> = (0..AREA).map(|i| ((i*71+i/7)%255) as u8).collect();
+    let mut moved = pixels.clone();
+    moved.rotate_right(3);
+    let cut = vec![0;AREA];
+    assert_eq!(track_face(&[&pixels,&pixels,&moved,&cut],[0,0,24,24]),vec![[12,12],[15,12]]);
+    let mut lower = cut.clone();
+    for y in 150..155 {for x in (100..200).step_by(4) {lower[y*W+x]=255;}}
+    assert!(subtitle_band(&[lower.as_slice();8]));
+    assert!(!subtitle_band(&[&lower,&lower,&lower,&lower,&cut,&cut,&cut,&cut]));
 }
 
 fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
@@ -55,7 +178,8 @@ fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
         row.windows(2).filter(|p| (2..=10).contains(&p[0].abs_diff(p[1]))).count()
     ).sum::<usize>() as f64 / AREA as f64;
     let edges = 100. * edges as f64 / AREA as f64;
-    let text_like = rows >= 4;
+    let subtitle_band = subtitle_band(&frames);
+    let text_like = rows >= 4 || subtitle_band;
     // Count narrow dark strokes against brighter neighbours in both axes.
     let thin_lines = frames.iter().take(6).filter(|frame| {
         let mut strokes=0;
@@ -70,7 +194,9 @@ fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
     }).count() >= 3;
     let possible_cgi = gradients > 34. && edges < 1.2 && noise < 2. && !text_like && !thin_lines;
     let faces=crate::faces::detect(frames[1],W,H);
-    let model = if !thin_lines && !possible_cgi && faces.is_empty() && luma > 55.
+    let face_tracks = faces.iter().take(12).map(|&rect| track_face(&frames,rect)).collect();
+    let unstable_pct = unstable_edges(&frames);
+    let model = if unstable_pct < 3. && !thin_lines && !possible_cgi && faces.is_empty() && luma > 55.
         && noise < 1.6
         && flicker < 1.
         && gradients < 38.
@@ -83,12 +209,15 @@ fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
     };
     Some(Reading {
         sec,
+        face_tracks,
+        subtitle_band,
         faces,
         gradients,
         chroma:[128.,128.],
         luma,
         noise,
         edges,
+        unstable_pct,
         flicker,
         text_like,
         thin_lines,

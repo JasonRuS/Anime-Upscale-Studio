@@ -1816,6 +1816,9 @@ async fn run_job(
         && work_media.video.as_ref().is_some_and(|v| v.height>=720 && !v.vfr && !v.interlaced)
         && !engine::is_hdr_media(&work_media) && dur_ms>=15_000
         && matches!(engine::effective_chain(&stage_settings,&work_media).as_slice(), [step] if matches!(step.model.as_str(),"hd-balanced"|"hd-sharp-balanced"));
+    if !stage_settings.qc_balanced_seconds.is_empty() && (!adaptive || hybrid_exclude_active) {
+        return Err("QC repair needs compatible adaptive HD video".into());
+    }
     let chunked_active = !hybrid_exclude_active
         && (adaptive || (stage_settings.chunked_resume && dur_ms >= 120_000));
     let is_seq_out = matches!(job.settings.container.as_str(), "seq_png" | "seq_webp");
@@ -2658,7 +2661,7 @@ async fn run_chunked_aji(
         if cancelled.load(Ordering::SeqCst) { return Err("cancelled".into()); }
         let mut hash = Sha256::new();
         hash.update(b"verified-segments-v2");
-        if adaptive {hash.update(b"adaptive-v3-lines");hash.update(shared_identity.as_bytes());}
+        if adaptive {hash.update(b"adaptive-v5-subtitles");hash.update(shared_identity.as_bytes());}
         hash.update(source.as_bytes());
         hash.update(serde_json::to_vec(&job.settings).map_err(|error| error.to_string())?);
         hash.update(serde_json::to_vec(stage_settings).map_err(|error| error.to_string())?);
@@ -2856,9 +2859,24 @@ async fn run_chunked_aji(
         let scene_conf = chunks_dir.join(format!("scene_{idx:04}.ini"));
         let mut cached=None;
         let conf=if adaptive {
-            let sample=crate::lab::read(&paths.ffmpeg_exe(),input,0.25).await;
-            let model=sample.as_ref().map(|r|r.model).unwrap_or("hd-balanced");
-            ctx.log(&format!("scene {idx}: {sample:?} -> {model}"));
+            let length=input.file_name().and_then(|n|n.to_str()).and_then(|n|file_ranges.get(n))
+                .map(|(from,to)| (*to-*from) as f64/1000.).unwrap_or(0.);
+            let mut offsets=vec![0.25];
+            if length>=4. { offsets.extend([length/2.,length-0.8]); }
+            let mut model="hd-sharp-balanced";
+            for offset in offsets {
+                let sample=crate::lab::read(&paths.ffmpeg_exe(),input,offset).await;
+                model=sample.as_ref().map(|r|r.model).unwrap_or("hd-balanced");
+                ctx.log(&format!("scene {idx} at {offset:.2}: {sample:?} -> {model}"));
+                if model=="hd-balanced" {break;}
+            }
+            if !seg_set.qc_balanced_seconds.is_empty() {
+                let range=input.file_name().and_then(|n|n.to_str()).and_then(|n|file_ranges.get(n));
+                if needs_qc_balance(range.copied(),&seg_set.qc_balanced_seconds) {
+                    ctx.log(&format!("scene {idx}: QC -> hd-balanced"));
+                    model="hd-balanced";
+                }
+            }
             seg_set.chain=engine::effective_chain(&seg_set,work_media);
             seg_set.auto_model=false;
             seg_set.chain[0].model=model.into();
@@ -4494,3 +4512,17 @@ mod tests {
 
 }
 
+
+fn needs_qc_balance(range: Option<(i64,i64)>, points: &[f64]) -> bool {
+    let Some((start,end)) = range else { return !points.is_empty() };
+    points.iter().any(|&sec| sec.is_finite() && sec>=0.
+        && sec*1000. >= start as f64-600. && sec*1000. < end as f64)
+}
+
+#[test]
+fn qc_covers_sample_across_scene_boundary() {
+    assert!(needs_qc_balance(Some((3000,5000)), &[2.7]));
+    assert!(!needs_qc_balance(Some((0,2500)), &[2.7]));
+    assert!(!needs_qc_balance(Some((4000,6000)), &[2.7]));
+    assert!(needs_qc_balance(None, &[2.7]));
+}

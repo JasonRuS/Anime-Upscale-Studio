@@ -236,6 +236,7 @@ pub async fn audit_result(
                 a.samples += 1;
                 for (flag, label) in [
                     (x.thin_lines && !y.thin_lines && y.edges < x.edges * 0.65, "lines"),
+                    (y.unstable_pct > x.unstable_pct + 3., "unstable"),
                     (y.flicker > x.flicker + 3., "flicker"),
                     (y.edges > x.edges * 1.8 + 1., "edges"),
                     ((y.luma - x.luma).abs() > 16., "light"),

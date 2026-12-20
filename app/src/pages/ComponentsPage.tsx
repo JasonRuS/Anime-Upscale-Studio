@@ -82,7 +82,7 @@ export function ComponentsPage() {
       setDownloaded("");
       const [studio,upstream]=await Promise.all([
         invoke<Release>("studio_release").catch(()=>null),
-        invoke<typeof versions>("check_upstream_versions")
+        invoke<typeof versions>("check_upstream_versions").catch(()=>[{name:"GitHub",current:"",latest:null,newer:false}])
       ]);
       setRelease(studio);
       setVersions(upstream);

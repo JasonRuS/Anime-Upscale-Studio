@@ -112,7 +112,9 @@ export function ClipPlayer({urls:initial,labels,fps,job,start=0,onPosition}:{onP
     const changed=()=>{
       const active=document.fullscreenElement===el;
       setFull(active);
-      if(!active){pendingCinema.current=null;setCinema(false)}
+      // An exit event may arrive while the next request is pending.
+      // Only that request's completion may clear its queued toggle.
+      if(!active)setCinema(false);
     };
     const wheel=(e:WheelEvent)=>{
       if(!e.ctrlKey&&!full&&zoom===1)return;

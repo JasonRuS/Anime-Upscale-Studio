@@ -309,6 +309,8 @@ pub struct RenderSettings {
     pub chunked_resume: bool,
     #[serde(default)]
     pub adaptive_scenes: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qc_balanced_seconds: Vec<f64>,
     /// AMV / Sakuga scene-cut export: "off" | "markers" (.edl/.csv) | "clips" (split shot files).
     pub scene_cut_mode: String,
     pub name_template: String,
@@ -358,6 +360,7 @@ impl Default for RenderSettings {
             skip_existing_outputs: true,
             chunked_resume: false,
             adaptive_scenes: false,
+            qc_balanced_seconds: Vec::new(),
             scene_cut_mode: "off".into(),
             name_template: "{name} [{res}]".into(),
             descaling_height: 0,

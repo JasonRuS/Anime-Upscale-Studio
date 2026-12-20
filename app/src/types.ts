@@ -315,6 +315,7 @@ export interface RenderSettings {
   media_server_ready: boolean;
   skip_existing_outputs: boolean;
   adaptive_scenes?: boolean;
+  qc_balanced_seconds?: number[];
   chunked_resume: boolean;
   scene_cut_mode: "off" | "markers" | "clips";
   descaling_height: number;

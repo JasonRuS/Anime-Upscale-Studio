@@ -43,12 +43,30 @@ export function Inspection({job,sec,seek}:{job:Job;sec:number;seek:(n:number)=>v
   setBusy(key);setMsg("");
   try{await fn()}catch(e){setMsg(String(e))}finally{setBusy("")}
  }
- async function repair(s:number){
-  const ok=await useStudioStore.getState().enqueueCustom({...job.settings,trim_enabled:true,trim_start_sec:Math.max(0,s-3),trim_end_sec:Math.min((job.media.duration_ms||Infinity)/1000,s+3),multi_trim_ranges:[],skip_existing_outputs:false,name_template:"{name} [QC-"+Date.now()+"]"},[job.media],false,true);
+ const canSoften=job.settings.chain?.length===1&&job.settings.chain[0].model.startsWith("hd-")&&
+   !job.settings.auto_model&&!job.settings.adaptive_scenes&&job.settings.chain[0].model!=="hd-balanced"&&
+   useStudioStore.getState().models.some(m=>m.installed&&m.id==="hd-balanced");
+ async function repair(s:number,soft=false){
+  const ok=await useStudioStore.getState().enqueueCustom({...job.settings,episode_overrides:{},qc_balanced_seconds:[],
+    ...(soft?{reuse_held_frames:false,chain:[{...job.settings.chain[0],model:"hd-balanced"}]}:{}),trim_enabled:true,trim_start_sec:Math.max(0,s-3),trim_end_sec:Math.min((job.media.duration_ms||Infinity)/1000,s+3),multi_trim_ranges:[],skip_existing_outputs:false,name_template:"{name} [QC-"+Date.now()+"]"},[job.media],false,true);
   setMsg(ok?tr("Отдельный фрагмент предпросмотра добавлен в очередь","Separate preview clip queued"):tr("Проверьте параметры очереди","Check queue settings"));
  }
+ const video=job.media.video;
+ const points=[...new Set((audit?.alerts||[]).filter(a=>["unstable","edges","lines","noise","flicker"].includes(a[2])).map(a=>a[1]))];
+ const canRepair=points.length>0&&video&&video.height>=720&&!video.vfr&&!video.interlaced&&
+    !["smpte2084","arib-std-b67"].includes(video.color_transfer||"")&&!job.preview_clip&&!job.comparison&&
+    (job.media.duration_ms||0)>=15000&&!job.settings.trim_enabled&&!job.settings.multi_trim_ranges?.length&&
+    job.settings.upscale_enabled&&!job.settings.rife?.enabled&&!job.settings.temporal?.enabled&&
+    job.settings.chain?.length===1&&(job.settings.adaptive_scenes||job.settings.chain[0].model==="hd-sharp-balanced")&&
+    ["hd-balanced","hd-sharp-balanced"].every(id=>useStudioStore.getState().models.some(m=>m.installed&&m.id===id));
+ async function repairScenes(){
+   const ok=await useStudioStore.getState().enqueueCustom({...job.settings,auto_model:false,adaptive_scenes:true,
+     chain:[{...job.settings.chain[0],model:"hd-balanced"}],episode_overrides:{},reuse_held_frames:false,
+     qc_balanced_seconds:points,skip_existing_outputs:false,name_template:"{name} [QC-"+Date.now()+"]"},[job.media],false,false);
+   setMsg(ok?tr("Новая версия добавлена в очередь","New version queued"):tr("Проверьте параметры очереди","Check queue settings"));
+ }
  const delta=(x:number|null)=>x===null?"—":Math.round(x*1000)+" ms";
- const labels:Record<string,string>={lines:tr("Потеря тонких линий","Fine line loss"),color:tr("Сдвиг цвета","Color shift"),edges:tr("Резкость","Edges"),light:tr("Яркость","Luma"),noise:tr("Шум","Noise"),flicker:tr("Мерцание","Flicker")};
+ const labels:Record<string,string>={unstable:tr("Нестабильные контуры","Unstable edges"),lines:tr("Потеря тонких линий","Fine line loss"),color:tr("Сдвиг цвета","Color shift"),edges:tr("Резкость","Edges"),light:tr("Яркость","Luma"),noise:tr("Шум","Noise"),flicker:tr("Мерцание","Flicker")};
  return <details className="desk-lab inspection">
  <summary>{tr("Кинозал и проверка результата","Cinema and quality control")}</summary>
  <div className="desk-row">
@@ -75,7 +93,12 @@ export function Inspection({job,sec,seek}:{job:Job;sec:number;seek:(n:number)=>v
  {!!audit.motion_flags?.length && <details><summary>{tr("Чёрные и неподвижные сцены","Black and still scenes")} · {audit.motion_flags.length}</summary>
  <p>{tr("Затемнения и статичные планы могут быть частью оригинала.","Fades and held shots can be intentional.")}</p>
  {audit.motion_flags.map(([sec,kind],i)=><button type="button" className="btn btn-ghost btn-sm" key={i} onClick={()=>seek(sec)}>{kind==="black"?tr("Чёрный кадр","Black"):tr("Стоп-кадр","Still")} · {sec.toFixed(2)} s</button>)}</details>}
+ {canRepair&&<details><summary>{tr("Повторная обработка по отчёту","Reprocess from report")} · {points.length}</summary>
+ <p>{tr("Полный рендер в отдельный файл. На отмеченных сценах — Balanced, на остальных модель выбирается автоматически.","Full render to a separate file. Flagged scenes use Balanced, other scenes use adaptive selection.")}</p>
+ <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={()=>void run("repair",repairScenes)}>{tr("Добавить новую версию в очередь","Queue new version")}</button></details>}
  {audit.alerts.map(([t,s,k])=><div className="desk-row" key={t+k}><button className="btn btn-ghost" onClick={()=>seek(t)}>{labels[k]} · {t.toFixed(2)} s</button>
+ {canSoften&&["unstable","edges","lines","noise","flicker"].includes(k)&&
+ <button className="btn btn-secondary btn-sm" disabled={!!busy} onClick={()=>void run("soft",()=>repair(s,true))}>{tr("Превью Balanced ±3 с","Balanced preview ±3 s")}</button>}
  <button className="btn btn-secondary btn-sm" disabled={!!busy} onClick={()=>void run("clip",()=>repair(s))}>{tr("Превью ±3 с в очередь","Queue ±3 s preview")}</button></div>)}
  </>}
  {msg&&<p role="status">{msg}</p>}

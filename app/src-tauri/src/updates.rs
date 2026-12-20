@@ -64,8 +64,69 @@ fn client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
+fn manifest_entry(text: &str) -> Result<(&str, &str), String> {
+    let mut entries = text.lines().filter_map(|line| {
+        let (hash, name) = line.split_once("  ")?;
+        let version = name.strip_prefix("AnimeUpscaleStudio-v")?.strip_suffix(".exe")?;
+        Some((version, hash))
+    });
+    let (version, hash) = entries.next().ok_or("Missing Studio checksum")?;
+    let v = semver::Version::parse(version).map_err(|e| e.to_string())?;
+    if entries.next().is_some() || !v.pre.is_empty() || !v.build.is_empty()
+        || hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Invalid Studio checksum list".into());
+    }
+    Ok((version, hash))
+}
+
+// The public API can be rate-limited independently of GitHub Releases.
+async fn from_checksums() -> Result<Release, String> {
+    let http = client()?;
+    let base = format!("https://github.com/{OWNER}/releases");
+    let mut res = http.get(format!("{base}/latest/download/SHA256SUMS.txt"))
+        .timeout(Duration::from_secs(20)).send().await.and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?;
+    let mut data = Vec::new();
+    while let Some(bytes) = res.chunk().await.map_err(|e| e.to_string())? {
+        if data.len()+bytes.len()>16384 { return Err("Oversized checksums".into()); }
+        data.extend_from_slice(&bytes);
+    }
+    let (tag, hash) = manifest_entry(std::str::from_utf8(&data).map_err(|e| e.to_string())?)?;
+    let name = format!("AnimeUpscaleStudio-v{tag}.exe");
+    let res = http.head(format!("{base}/download/v{tag}/{name}"))
+        .timeout(Duration::from_secs(20)).send().await.and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?;
+    let size = res.headers().get("content-length").and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok()).ok_or("Missing Studio size")?;
+    parse(&serde_json::json!({"draft":false,"prerelease":false,"tag_name":format!("v{tag}"),
+        "assets":[{"name":name,"size":size,"digest":format!("sha256:{hash}")}]}))
+}
+
+#[test]
+fn checksums_require_one_stable_exe() {
+    let line = format!("{}  AnimeUpscaleStudio-v4.2.0.exe", "F".repeat(64));
+    assert_eq!(manifest_entry(&line).unwrap().0,"4.2.0");
+    assert!(manifest_entry(&format!("{line}\n{line}")).is_err());
+    assert!(manifest_entry(&line.replace("4.2.0","4.2.0-beta")).is_err());
+    assert!(manifest_entry(&line.replace("4.2.0","../4.2.0")).is_err());
+}
+
+#[tokio::test]
+#[ignore = "requires public Studio release"]
+async fn public_release_manifest() {
+    let release = from_checksums().await.unwrap();
+    assert!(release.size>1_000_000);
+}
+
 #[tauri::command]
 pub async fn studio_release() -> Result<Release, String> {
+    match api_release().await {
+        Ok(release) => Ok(release),
+        Err(_) => from_checksums().await,
+    }
+}
+
+async fn api_release() -> Result<Release, String> {
     let res = client()?
         .get(format!(
             "https://api.github.com/repos/{OWNER}/releases/latest"
