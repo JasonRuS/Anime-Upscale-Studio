@@ -1,0 +1,56 @@
+/* Hallmark · app · Coast 2.1 · paired screening and season desk */
+/* Critique · keep the controls reachable while preserving the original frame ratio */
+:root {
+  --honey:#ffca80;--ice:#9bcfff;
+  --inspector:310px;
+}
+:root[data-palette="honey"] {--color-accent:var(--honey);--color-accent-hover:var(--honey)}
+:root[data-palette="ice"] {--color-accent:var(--ice);--color-accent-hover:var(--ice)}
+.desk-toggle {display:grid;place-items:center;order:-1;min-width:32px;height:36px;color:var(--color-ink-2);background:none;border:none;cursor:pointer}
+.desk-toggle:hover {color:var(--color-accent)}
+.studio-shell .topbar-brand {margin-right:auto}
+.desk-splitter {display:none}
+@media(min-width:981px){
+  .studio-shell[data-compact=true] {--rail:68px}
+  .studio-shell[data-compact=true] .topbar .tablist .tab-label {display:none}
+  .studio-shell[data-compact=true] .topbar .tablist .tab-btn {min-height:52px}
+}
+@media(min-width:1200px){
+  .studio-content .render-wizard .render-grid:has(.summary-aside) {
+    position:relative;grid-template-columns:minmax(0,1fr) var(--inspector)
+  }
+  .desk-splitter {display:block;position:absolute;inset:0 calc(var(--inspector) + 4px) 0 auto;width:16px;cursor:col-resize;touch-action:none;z-index:2}
+  .desk-splitter::after {display:block;content:"";margin:110px auto 0;background:var(--color-rule);width:4px;height:64px;border-radius:4px}
+  .desk-splitter:is(:hover,:focus-visible)::after {background:var(--color-accent)}
+}
+.desk-settings,.gpu-chart,.clip-player,.recent-projects {display:grid;gap:12px;min-width:0}
+.desk-settings {font-size:var(--text-sm);margin-top:12px}
+.desk-upload {position:relative;overflow:hidden}
+.desk-upload input {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
+.desk-upload:focus-within,.clip-player:focus-visible,.desk-splitter:focus-visible {outline:2px solid var(--color-accent)}
+.gpu-chart>div {display:grid;grid-template-columns:104px minmax(0,1fr) 56px;gap:8px;align-items:center;font-size:var(--text-xs)}
+.gpu-chart svg {width:100%;height:32px;color:var(--color-accent);background:var(--color-paper)}
+.gpu-chart small,.recent-projects small {color:var(--color-muted)}
+.recent-projects {padding:16px 24px;border-top:1px solid var(--color-rule)}
+.recent-projects h2 {margin:0;font-size:var(--text-lg)}
+.recent-projects>div {display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.recent-projects button {text-align:left;color:var(--color-ink);padding:0;border:0;background:none;display:grid;gap:4px;cursor:pointer;min-width:0;max-width:230px}
+.recent-projects strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-sm)}
+.recent-projects button:hover {color:var(--color-accent)}
+.season-options,.clip-tools {display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;font-size:var(--text-sm)}
+.season-options .glass-select {flex:1;min-width:min(210px,100%)}
+.clip-player {background:var(--color-paper);padding:12px;align-content:center;border-radius:12px;color:var(--color-ink)}
+.clip-player:fullscreen {height:100%;width:100%;grid-template-rows:minmax(0,1fr) auto}
+.clip-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;min-height:0}
+.clip-pane {position:relative;overflow:hidden;min-height:0}
+.clip-pane video {display:block;width:100%;height:100%;object-fit:contain;transform-origin:var(--clip-anchor,50% 50%)}
+.clip-pane span {position:absolute;inset:8px auto auto 8px;max-width:90%;overflow-wrap:anywhere;padding:4px 8px;background:var(--veil);border-radius:8px;font-size:var(--text-xs);pointer-events:none}
+.clip-tools input {flex:1;min-width:100px}
+.clip-tools .control {width:auto}
+.clip-tools [aria-pressed=true] {color:var(--color-accent);border-color:var(--color-accent)}
+@media(max-width:680px){.clip-pair {grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr))}}
+@media(prefers-reduced-motion:no-preference){
+ .recent-projects button,.desk-toggle {transition:transform 150ms ease-out}
+ .recent-projects button:hover {transform:translateY(-2px)}
+ .desk-toggle:active {transform:scale(.94)}
+}

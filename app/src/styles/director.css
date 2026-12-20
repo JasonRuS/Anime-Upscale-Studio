@@ -1,0 +1,65 @@
+/* Hallmark · Studio / independent inspection rail */
+/* Critique · reserve the footer for editing, keep every export detail reachable. */
+.render-wizard:not([data-mode="Smart"]) .wizard-footer {
+  flex-wrap: wrap;
+  background: var(--color-paper-2);
+  backdrop-filter: none;
+}
+@media (min-width:981px) {
+  .render-wizard:not([data-mode="Smart"]) .render-grid .summary-aside {
+    grid-area: 1 / 2 / 3 / 3;
+    position: sticky;
+    align-self: start;
+    top: calc(var(--topbar-h) + 12px);
+    max-height: max(180px, calc(100dvh - var(--rail-top, var(--topbar-h)) - 16px));
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+  .render-wizard:not([data-mode="Smart"]) .render-grid .wizard-footer { grid-area: 2 / 1; }
+}
+@media (min-width:1200px) {
+  :root[data-side=left] .render-wizard:not([data-mode="Smart"]) .render-grid .summary-aside { grid-area: 1 / 1 / 3 / 2; }
+  :root[data-side=left] .render-wizard:not([data-mode="Smart"]) .render-grid .wizard-footer { grid-area: 2 / 2; }
+}
+@media (max-width:980px) {
+  .render-wizard:not([data-mode="Smart"]) .render-grid .wizard-footer { position: static; }
+}
+
+.clip-pair[data-mode=difference] { isolation:isolate; filter:brightness(4); }
+.clip-pair[data-mode=difference] .clip-pane {grid-area:1/1}
+.clip-pair:is([data-mode=difference],[data-mode=heat]) .clip-pane:nth-child(2) {mix-blend-mode:difference}
+
+.lab-tools {margin-block:16px;border-block:1px solid var(--color-rule);padding:12px 0}
+.lab-tools .desk-row,.inspection .desk-row {margin-block:12px;flex-wrap:wrap}
+.tune-row {display:grid;grid-template-columns:minmax(8rem,1fr) minmax(60px,2fr) 4ch;align-items:center;gap:16px;padding-block:8px}
+.tune-row input {width:100%;accent-color:var(--color-accent)}
+.tune-row output {text-align:right;font-variant-numeric:tabular-nums}
+.episode-list {max-height:260px;overflow:auto;padding:8px;line-height:1.75}
+.episode-list summary {cursor:pointer}
+.episode-list button {white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto;text-align:left}
+.episode-art {width:100%;aspect-ratio:16/9;object-fit:cover}
+.inspection {min-width:0;grid-column:1/-1}
+.inspection select {width:auto}
+
+.clip-pair[data-mode=heat] {isolation:isolate;filter:brightness(6) url("#studio-heatmap")}
+.clip-pair:is([data-mode=heat],[data-mode=difference]) .clip-pane span {display:none}
+:is(.lab-tools,.inspection,.episode-list) :focus-visible,.summary-aside:focus-visible {outline:2px solid var(--color-accent);outline-offset:-2px}
+:is(.lab-tools,.inspection,.episode-list) button:active {opacity:.8}
+
+.lab-tools .check-row {display:flex;gap:8px;margin-block:8px}
+
+.panel-order {font-size:var(--text-sm);color:var(--color-muted);padding:4px 0}
+.panel-order summary {cursor:pointer;width:fit-content}
+.panel-order>div,.server-link .desk-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:8px}
+.panel-order [draggable] {display:flex;align-items:center;padding-left:12px;border:1px solid var(--color-rule);border-radius:8px;cursor:grab;color:var(--color-ink)}
+.panel-order [draggable]:active {cursor:grabbing}
+.panel-order :focus-visible,.server-link :focus-visible {outline:2px solid var(--color-accent);outline-offset:2px}
+.server-link .control {width:auto;max-width:100%}
+.server-link input[type=number]{width:7rem}
+
+.scene-image {max-width:800px;margin:16px auto;position:relative;overflow:hidden}
+.scene-image img {display:block;width:100%}
+.scene-image i {position:absolute;border:2px solid var(--color-accent);pointer-events:none}
+
+.activity-list[hidden] {display:none}

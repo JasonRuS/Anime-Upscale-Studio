@@ -1,0 +1,266 @@
+.optic-art { display: block; width: 100%; height: auto; object-fit: contain; pointer-events: none; user-select: none; }
+
+.source-screen .dropzone-lens.optic-cassette {
+  display: grid;
+  width: min(280px, 72vw);
+  height: auto;
+  aspect-ratio: 1.65;
+  justify-items: center;
+  overflow: visible;
+  border: 0;
+  box-shadow: none;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--color-accent) 24%, transparent), transparent 68%);
+}
+.optic-cassette > img {
+  grid-area: 1 / 1;
+  height: 100%;
+  min-height: 0;
+  max-height: 170px;
+  filter: drop-shadow(0 10px 12px #08040c9e);
+  transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-long) var(--ease-out);
+}
+.optic-cassette > img + img { opacity: 0; transform: translateY(6px) scale(.98); }
+.dropzone[data-drag="true"] .optic-cassette > img:first-child { opacity: 0; transform: translateY(6px); }
+.dropzone[data-drag="true"] .optic-cassette > img + img { opacity: 1; transform: translateY(-4px) scale(1.035); }
+.optic-loaded-cassette { position: relative; flex: 0 0 78px; height: 52px; }
+.optic-loaded-cassette .optic-art { height: 100%; }
+.optic-loaded-cassette img + img {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 38px;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--color-glass-edge);
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.optic-model-card {
+  display: grid;
+  grid-template-columns: minmax(54px, 80px) minmax(0, 1fr);
+  align-items: center;
+  padding: 4px 8px 4px 0;
+  border: 1px solid var(--color-glass-edge);
+  border-radius: var(--radius-control);
+  background: radial-gradient(ellipse at 9% 47%, #7d325362, transparent 70%);
+}
+.optic-model-hero { height: 60px; animation: optic-settle 330ms var(--ease-out) both; }
+.glass-select-label { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.glass-select-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.glass-option .glass-select-label img { width: 40px; height: 30px; flex: 0 0 auto; }
+.optic-model-card .glass-select-trigger .optic-art { display: none; }
+.optic-component { width: 66px; height: 49px; display: grid; place-items: center; }
+.optic-component img { height: 100%; }
+.catalog-disclosure > summary:has(.optic-component) { grid-template-columns: 66px minmax(0, 1fr) repeat(3, auto); }
+.optic-component[data-assembling="true"] img { animation: optic-settle 600ms var(--ease-out) both; }
+@keyframes optic-settle {
+  from { opacity: .46; transform: translateY(6px) scale(.93); }
+}
+
+.optic-gpu {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 112px;
+  margin-bottom: var(--space-xs);
+  background: radial-gradient(ellipse, #b95f8665, transparent 63%);
+}
+.optic-gpu[data-hot="true"] { background: radial-gradient(ellipse, #dd638e8a, transparent 65%); }
+.optic-gpu img { width: min(66%, 190px); max-height: 128px; }
+.optic-gpu > span {
+  position: absolute;
+  inset: auto var(--space-xs) var(--space-xs) auto;
+  color: var(--color-gold);
+  font-size: var(--text-md);
+}
+.phone-dialog-body:has(.optic-phone) { grid-template-columns: clamp(150px, 35%, 232px) minmax(0, 1fr); align-items: start; }
+.optic-phone { position: relative; width: 100%; gap: var(--space-xs); align-content: start; }
+.optic-phone .optic-phone-art { width: 100%; max-height: 124px; filter: saturate(.35) brightness(.76); }
+.optic-phone[data-ready="true"] .optic-phone-art {
+  filter: drop-shadow(0 0 12px #ef9f8957);
+  animation: optic-settle 430ms var(--ease-out) both;
+}
+.optic-phone .phone-qr { position: relative; z-index: 1; }
+
+.optic-preview { --optic-tint: 170 110 110; }
+.optic-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 24px rgb(var(--optic-tint) / .37);
+  pointer-events: none;
+  z-index: 1;
+}
+.optic-crop-layer { position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; }
+.optic-crop {
+  position: absolute;
+  border: 1px solid #ffe4c5;
+  box-shadow: 0 0 0 100vmax #110a16a1;
+  display: grid;
+  place-items: center;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(33.333% - 1px), #fff5dc6b calc(33.333% - 1px) 33.333%),
+    repeating-linear-gradient(0deg, transparent 0 calc(33.333% - 1px), #fff5dc6b calc(33.333% - 1px) 33.333%);
+}
+.optic-crop img { position: absolute; width: 57px; height: 50px; }
+.optic-crop img:nth-child(1) { left: -12px; top: -10px; }
+.optic-crop img:nth-child(2) { right: -12px; top: -10px; transform: scaleX(-1); }
+.optic-crop img:nth-child(3) { right: -12px; bottom: -10px; transform: scale(-1); }
+.optic-crop img:nth-child(4) { left: -12px; bottom: -10px; transform: scaleY(-1); }
+.optic-crop > span { background: #211625e6; border-color: #ffe4c574; color: var(--color-gold); white-space: nowrap; }
+.optic-crop[data-committed="true"] { animation: optic-crop-commit 640ms var(--ease-out) both; }
+.optic-crop[data-committed="true"] > :is(img, span) { opacity: 0; }
+@keyframes optic-crop-commit {
+  30% { box-shadow: 0 0 0 100vmax #110a1620; background: transparent; opacity: 1; }
+  to { box-shadow: none; background: transparent; opacity: 0; }
+}
+.optic-loupe {
+  position: absolute;
+  width: 144px;
+  height: 144px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 2px solid #fce4c5;
+  background: #100d18;
+  box-shadow: 0 0 0 2px #c389678a, 0 12px 24px #2110188c;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 9;
+}
+.optic-loupe-half { position: absolute; inset: 0; clip-path: inset(0 50% 0 0); }
+.optic-loupe-half:nth-child(2) { clip-path: inset(0 0 0 50%); }
+.optic-loupe-half img { position: absolute; top: 50%; left: 50%; max-width: none; }
+.optic-loupe::after { position: absolute; content: ""; left: 50%; inset-block: 0; width: 1px; background: #fff3e5b3; }
+.optic-loupe span {
+  position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%);
+  background: #211526d9; color: var(--color-gold); z-index: 1;
+  padding: 1px 5px; border-radius: 6px; font-size: var(--text-xs);
+}
+.optic-iris {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 11;
+  pointer-events: none;
+  background: #170f208f;
+  animation: optic-iris-open 650ms var(--ease-out) both;
+}
+.optic-iris img { width: min(62%, 530px); }
+@keyframes optic-iris-open {
+  0% { opacity: .94; transform: scale(.88) rotate(-8deg); }
+  to { opacity: 0; transform: scale(2.15) rotate(26deg); }
+}
+
+.optic-segments, .optic-strip {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: var(--space-sm);
+  margin: var(--space-sm) 0;
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius-control);
+  background: var(--glass-recessed);
+}
+.optic-segment-track { display: flex; gap: 4px; padding: 3px; overflow-x: auto; }
+.optic-segment-track button {
+  flex-basis: 21px;
+  flex-shrink: 0;
+  padding: 0 2px;
+  min-height: 26px;
+  color: var(--color-muted);
+  background: #231e29;
+  border: 1px solid #d5bfd349;
+  border-radius: 6px;
+  font: inherit;
+  font-size: var(--text-xs);
+}
+.optic-segment-track button[data-state="saved"] { color: #b6efce; background: #15382e; border-color: #72b99677; }
+.optic-segment-track button[data-state="active"] { color: #0c202a; background: #90d9f3; border-color: #d3f0fc; }
+.optic-segment-caption { align-items: flex-start; flex-wrap: wrap; }
+.optic-segment-caption > span:last-child { color: var(--color-interpolation); }
+.optic-filmstrip { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: var(--space-xs); }
+.optic-filmstrip button {
+  display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1fr);
+  align-items: center; min-height: 46px; padding: 4px; gap: 6px; text-align: left;
+}
+.optic-filmstrip button img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 5px; }
+.optic-filmstrip button :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; }
+.optic-filmstrip button[data-interpolated="true"] { color: #b8e8f7; border-color: #82c8e791; background: #213748; }
+.optic-filmstrip button[aria-pressed="true"] { border-color: var(--color-gold); }
+
+.optic-export {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(24px, 10%, 90px) clamp(50px, 20%, 122px);
+  align-items: stretch;
+  min-width: 0;
+  padding-block: 5px;
+}
+.optic-export-tracks { display: grid; grid-auto-rows: 52px; min-width: 0; }
+.optic-track {
+  --track-light: #b7a4be;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  height: 46px;
+  align-self: center;
+  padding: 3px 6px;
+  border: 1px solid color-mix(in srgb, var(--track-light) 60%, transparent);
+  border-radius: 7px;
+  background: linear-gradient(140deg, #42374a, #231d2b);
+  min-width: 0;
+}
+.optic-track[data-track-state="convert"] { --track-light: #ffcd8b; }
+.optic-track[data-track-state="copy"] { --track-light: #9de9ba; }
+.optic-track > div { min-width: 0; }
+.optic-track :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.optic-track strong { font-size: var(--text-xs); }
+.optic-track small { color: var(--track-light); }
+.optic-track > .tag { color: var(--track-light); white-space: normal; text-align: right; line-height: 1.2; }
+.optic-track-lines { display: block; width: 100%; height: 100%; }
+.optic-track-lines path { fill: none; stroke: #bea8c8; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.optic-track-lines path[data-track-state="convert"] { stroke: #ffd293; filter: drop-shadow(0 0 4px #ffbd7d); }
+.optic-track-lines path[data-track-state="copy"] { stroke: #a4e7bf; filter: drop-shadow(0 0 4px #a4e7bf); }
+.optic-format {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-width: 0;
+  background: radial-gradient(ellipse, #96486b70, transparent 70%);
+  border: 1px solid var(--color-glass-edge);
+  border-radius: var(--radius-control);
+  color: var(--color-gold);
+  font-size: var(--text-xs);
+}
+.optic-format img { max-height: 86px; }
+
+@media (max-width: 720px) {
+  .source-screen .dropzone-lens.optic-cassette { width: min(224px, 62vw); }
+  .optic-cassette > img { max-height: 104px; }
+  .catalog-disclosure > summary:has(.optic-component) { grid-template-columns: 47px minmax(0, 1fr) repeat(3, auto); }
+  .optic-component { width: 47px; height: 40px; }
+  .phone-dialog-body:has(.optic-phone) { grid-template-columns: minmax(0, 1fr); }
+  .optic-phone { grid-template-columns: 1fr 1fr; align-items: center; }
+  .optic-phone .phone-qr { max-width: 120px; }
+  .optic-filmstrip button { display: flex; flex-direction: column; min-width: 0; align-items: stretch; }
+  .optic-filmstrip button strong { font-size: var(--text-xs); }
+}
+
+@media (min-width: 690px) {
+  .source-screen .dropzone:has(.optic-cassette) {
+    grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr);
+    min-height: clamp(204px, 25dvh, 286px);
+    align-content: center;
+    text-align: left;
+  }
+  .source-screen .dropzone:has(.optic-cassette) > :not(.optic-cassette) { grid-column: 2; justify-self: start; }
+  .source-screen .dropzone-lens.optic-cassette { grid-column: 1; grid-row: 1 / span 3; width: min(100%, 280px); }
+  .source-screen .dropzone:has(.optic-cassette) .source-actions { justify-content: flex-start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .optic-iris { opacity: 0; animation-duration: 1ms; }
+}
+[data-reduced-motion="on"] .optic-iris { opacity: 0; animation-duration: 1ms; }

@@ -1,0 +1,37 @@
+[
+  {
+    "asset": "mpv-v0.42.0-x86_64-w64-mingw32-full.zip",
+    "url": "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip",
+    "sha256": "c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd"
+  },
+  {
+    "asset": "aji-0.35.1-windows-x64.zip",
+    "url": "https://github.com/the-database/animejanai-inference/releases/download/v0.35.1/aji-windows-x64.zip",
+    "sha256": "e113f45eb0d651941aa2c949f06954613dcc0a948227951467b9d54a8d47fed7"
+  },
+  {
+    "asset": "aji-0.35.1-trtrtx-backend-windows-x64.zip",
+    "url": "https://github.com/the-database/animejanai-inference/releases/download/v0.35.1/aji-trtrtx-backend-windows-x64.zip",
+    "sha256": "80a10d96b797981bfe3d2d71358a68e7841139e2f76756a32246a78c20f76c3e"
+  },
+  {
+    "asset": "dml-runtime-windows-x64.7z",
+    "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/dml-runtime-windows-x64.7z",
+    "sha256": "c53692042bdaca616044834b87f9c126634f0e397c12dc7b4c0709917de1e3d4"
+  },
+  {
+    "asset": "ffmpeg-9.1-full_build-shared.7z",
+    "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.7z",
+    "sha256": "6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7"
+  },
+  {
+    "asset": "videojanai-2.14.3-windows-x64.zip",
+    "url": "https://github.com/the-database/VideoJaNai/releases/download/2.14.3/videojanai-windows-x64.zip",
+    "sha256": "0ef66b706f1a4865c69790d372cb9f6ecc7a392a236ddcd8e50ef2b058380858"
+  },
+  {
+    "asset": "rife-fp16-2.7z",
+    "url": "https://github.com/the-database/animejanai-inference/releases/download/models-rife-fp16-2/rife-fp16-2.7z",
+    "sha256": "85fa8aa7408f82636f53a3179998e021708746ff85c7468ae11a0d3157af1451"
+  }
+]

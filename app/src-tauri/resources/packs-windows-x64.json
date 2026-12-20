@@ -1,0 +1,455 @@
+{
+ "format": 1,
+ "tag": "runtime-2",
+ "platform": "windows-x64",
+ "packs": [
+  {
+   "name": "dml-runtime",
+   "version": "ort-1.24.4+dml-1.15.4",
+   "kind": "private",
+   "asset": "dml-runtime-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/dml-runtime-windows-x64.7z",
+   "sha256": "c53692042bdaca616044834b87f9c126634f0e397c12dc7b4c0709917de1e3d4",
+   "bytes": 13056557,
+   "installed_bytes": 35866367,
+   "files": [
+    {
+     "path": "DirectML.dll",
+     "sha256": "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1",
+     "bytes": 18527776
+    },
+    {
+     "path": "DirectML_LICENSE.txt",
+     "sha256": "a05138e3a085ff60a44881eedfa58dccb03ecc1d7b1f6ae888418e8c2fec4b8d",
+     "bytes": 10439
+    },
+    {
+     "path": "onnxruntime.dll",
+     "sha256": "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
+     "bytes": 17328152
+    }
+   ]
+  },
+  {
+   "name": "trt-ptx",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "ptx",
+   "asset": "trt-ptx-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-ptx-windows-x64.7z",
+   "sha256": "c4638bc45abe061e0e340676828db4334e4aba57c9e2f8e644d0463f70af0752",
+   "bytes": 196936312,
+   "installed_bytes": 242597488,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_ptx_11.dll",
+     "sha256": "de9c41c6584721101fd57aaa271009e68a59c58a5ccbe860d0b853a9d1169b36",
+     "bytes": 242597488
+    }
+   ]
+  },
+  {
+   "name": "trt-runtime",
+   "version": "11.4.0.106-cuda13.4",
+   "kind": "trt",
+   "asset": "trt-runtime-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-runtime-windows-x64.7z",
+   "sha256": "e90ecfce92ff35af48a595cb16003e4df7a3f77e812737d8e9d14a4a41722d95",
+   "bytes": 167328448,
+   "installed_bytes": 444617063,
+   "files": [
+    {
+     "path": "CUDA_LICENSE.txt",
+     "sha256": "088381bc2d891e719a2a9398645b00bb45f3b24231473a8283ac7e3e66b8a028",
+     "bytes": 68070
+    },
+    {
+     "path": "TensorRT_Acknowledgements.txt",
+     "sha256": "175f0eff1102f77a9c84973e5e0cd2b5284b63abd4db379108b4d303189e9844",
+     "bytes": 327505
+    },
+    {
+     "path": "cudart64_13.dll",
+     "sha256": "05bfafcb97bd53b0089568a96e1e5bd6921637bd0853ff7f5342bd31a6a16890",
+     "bytes": 551024
+    },
+    {
+     "path": "nvinfer_11.dll",
+     "sha256": "24c40791e950e17e44fc777e81dd22fc9da0db856d5f45fc379211d34d384044",
+     "bytes": 394814576
+    },
+    {
+     "path": "nvinfer_plugin_11.dll",
+     "sha256": "5b9e4e143d2c86978e775f6d08dc2fe0ad4c71ca824ab6427a4e895e338049b1",
+     "bytes": 45633136
+    },
+    {
+     "path": "nvonnxparser_11.dll",
+     "sha256": "4a426d73970ce3af7fc1a1f1f29f8957933a28ce7e0fee18b7fb0227f71d685e",
+     "bytes": 2241648
+    },
+    {
+     "path": "trtexec.exe",
+     "sha256": "f57cce2baf75f457b547586daed4e250bb1d64716a76f2f95933901019f47803",
+     "bytes": 981104
+    }
+   ]
+  },
+  {
+   "name": "trt-sm100",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm100",
+   "asset": "trt-sm100-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm100-windows-x64.7z",
+   "sha256": "fb3ed7d0c69838e82ddf40409d54d598c6ed2304d1a32b5db5b339f73427445a",
+   "bytes": 229671324,
+   "installed_bytes": 290771568,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm100_11.dll",
+     "sha256": "60645872ef25ae16cb893048d88069f46774f75a5ae5547b21cb8e9bdb4ad844",
+     "bytes": 290771568
+    }
+   ]
+  },
+  {
+   "name": "trt-sm120",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm120",
+   "asset": "trt-sm120-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm120-windows-x64.7z",
+   "sha256": "f36b2ab932e0ce212a2b612ca14c34981f5f11b37d55b00bccd3565e2ec3d292",
+   "bytes": 207817866,
+   "installed_bytes": 269390448,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm120_11.dll",
+     "sha256": "cb69e038787ddf4f1a15f18517ec158ba9e5d581a4248831db6c35a9d806bec0",
+     "bytes": 269390448
+    }
+   ]
+  },
+  {
+   "name": "trt-sm75",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm75",
+   "asset": "trt-sm75-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm75-windows-x64.7z",
+   "sha256": "4ee3d28dd285c7cd477a3938ded3de8e6391c89f24e7c6e0f6a1cf59ad11abd4",
+   "bytes": 84624118,
+   "installed_bytes": 118533232,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm75_11.dll",
+     "sha256": "7b47a94f3b05f83c3af4f4446a78bc811efad7985ce9909b1a45ed02fa73c267",
+     "bytes": 118533232
+    }
+   ]
+  },
+  {
+   "name": "trt-sm80",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm80",
+   "asset": "trt-sm80-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm80-windows-x64.7z",
+   "sha256": "25931eb2ae3c1780aae73f3dbb10773ec57e21457a749d0b8bee8b034ce53458",
+   "bytes": 153292989,
+   "installed_bytes": 190718576,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm80_11.dll",
+     "sha256": "3aa4e7cf330b5d0b9466d0017dcc01a5777f98aa0c6df10a3f4fccc0df1a4365",
+     "bytes": 190718576
+    }
+   ]
+  },
+  {
+   "name": "trt-sm86",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm86",
+   "asset": "trt-sm86-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm86-windows-x64.7z",
+   "sha256": "72ab75e4a6edbdc28381c897821e0b01d4b05d027b70e52d62193220274288bc",
+   "bytes": 142865976,
+   "installed_bytes": 180030576,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm86_11.dll",
+     "sha256": "351cf7eb5fe7b605fa48b1eb811a65b7e6b4746fd2b911c6ca8a768b0434edfd",
+     "bytes": 180030576
+    }
+   ]
+  },
+  {
+   "name": "trt-sm89",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm89",
+   "asset": "trt-sm89-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm89-windows-x64.7z",
+   "sha256": "0983741bb6fc64a7e991fb4a53c73c051bf127b5a13f4faf0f1ec6b572752833",
+   "bytes": 151608988,
+   "installed_bytes": 189072496,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm89_11.dll",
+     "sha256": "7aced8ca0208605eda8cdd77840ddab2eb5a91b3e3a568571be12c0549c61ac2",
+     "bytes": 189072496
+    }
+   ]
+  },
+  {
+   "name": "trt-sm90",
+   "version": "11.4.0.106",
+   "kind": "trt-builder",
+   "sm": "sm90",
+   "asset": "trt-sm90-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trt-sm90-windows-x64.7z",
+   "sha256": "0704ac813447716a19afcea567840e08b13e24bf4d1491d61bcc0948f07251b3",
+   "bytes": 398376462,
+   "installed_bytes": 462014576,
+   "files": [
+    {
+     "path": "nvinfer_builder_resource_sm90_11.dll",
+     "sha256": "6fd7167a7a7ac76b60a0d32b4d722f734bb303bba6d00f98c0ba3f17cebfd028",
+     "bytes": 462014576
+    }
+   ]
+  },
+  {
+   "name": "trtrtx-runtime",
+   "version": "1.7.1.116-cuda13.4",
+   "kind": "trtrtx",
+   "asset": "trtrtx-runtime-windows-x64.7z",
+   "url": "https://github.com/the-database/animejanai-inference/releases/download/runtime-2/trtrtx-runtime-windows-x64.7z",
+   "sha256": "b2bcc091c399b0e3f0779e298f4a33c721d52d493da707e4356bd2b9a99d66bd",
+   "bytes": 64238886,
+   "installed_bytes": 232368438,
+   "files": [
+    {
+     "path": "CUDA_LICENSE.txt",
+     "sha256": "088381bc2d891e719a2a9398645b00bb45f3b24231473a8283ac7e3e66b8a028",
+     "bytes": 68070
+    },
+    {
+     "path": "TensorRT-RTX-Acknowledgements.txt",
+     "sha256": "611660ec0ae19c7b8df4a6442009c8bc85ba9e56d7d5ea042564841e72032d25",
+     "bytes": 107164
+    },
+    {
+     "path": "TensorRT-RTX-NOTICE.txt",
+     "sha256": "da7aa4b4bba64232bb9e868c5899e14bd74e983c6f5df017febfe24f72e2b5e7",
+     "bytes": 868
+    },
+    {
+     "path": "cudart64_13.dll",
+     "sha256": "05bfafcb97bd53b0089568a96e1e5bd6921637bd0853ff7f5342bd31a6a16890",
+     "bytes": 551024
+    },
+    {
+     "path": "tensorrt_onnxparser_rtx_1_7.dll",
+     "sha256": "b38d00d107dae534f1fc855df5bc1a04fc0ae25135b5b10d17f9b30cc4c9c411",
+     "bytes": 2329200
+    },
+    {
+     "path": "tensorrt_rtx_1_7.dll",
+     "sha256": "7b8a06d4b66dfe7da7f1ff48a994ad9dcf107cd28b4822d6f25453528c0db6dd",
+     "bytes": 229312112
+    }
+   ]
+  },
+  {
+   "name": "models-mangajanai",
+   "version": "1.0.0",
+   "kind": "models",
+   "asset": "MangaJaNai_V1_ONNX_fp16.7z",
+   "url": "https://github.com/the-database/MangaJaNai/releases/download/1.0.0/MangaJaNai_V1_ONNX_fp16.7z",
+   "sha256": "2c3809d712e3e96d107e2a59802186c284fac49d91a211435c8c896432ba27ab",
+   "bytes": 421712283,
+   "installed_bytes": 475226647,
+   "files": [
+    {
+     "path": "2x_MangaJaNai_1200p_V1_ESRGAN_70k_fp16.onnx",
+     "sha256": "4dd1d4a17a7c91414b3c9ac3b1dc724c5d7fbaf413b457ca6fcdf3aa18a3241e",
+     "bytes": 33838648
+    },
+    {
+     "path": "2x_MangaJaNai_1300p_V1_ESRGAN_75k_fp16.onnx",
+     "sha256": "fcb1e5a0b85796f412f55f17b2168f0217e6f8d2e62534b418fab8fdf31c240a",
+     "bytes": 33838648
+    },
+    {
+     "path": "2x_MangaJaNai_1400p_V1_ESRGAN_70k_fp16.onnx",
+     "sha256": "22a72d1afde7005cafa36bbc7e337075ec4182385b1b51ffb0ddabcd51b2354a",
+     "bytes": 33838648
+    },
+    {
+     "path": "2x_MangaJaNai_1500p_V1_ESRGAN_90k_fp16.onnx",
+     "sha256": "f9e153c5d485174870d6190a346bf8cfa2a3130d4fb2e71214879097f737d9df",
+     "bytes": 33838648
+    },
+    {
+     "path": "2x_MangaJaNai_1600p_V1_ESRGAN_90k_fp16.onnx",
+     "sha256": "f06bb093a7c69517baf0b60c90a5fa7fbf2c93183e56d3829716e82534ccd78b",
+     "bytes": 33838648
+    },
+    {
+     "path": "2x_MangaJaNai_1920p_V1_ESRGAN_70k_fp16.onnx",
+     "sha256": "3f9ef3c21c9bf0c44e6521a1f911d8b7ff7b47a72af0ab1012ef3ccc3042bcff",
+     "bytes": 33838648
+    },
+    {
+     "path": "2x_MangaJaNai_2048p_V1_ESRGAN_95k_fp16.onnx",
+     "sha256": "fe45cce48c2d5d9538a5801ed4566b75cc8eaf9f6ce7fdfd10f9ba2cc5388a49",
+     "bytes": 33838648
+    },
+    {
+     "path": "4x_MangaJaNai_1200p_V1_ESRGAN_70k_fp16.onnx",
+     "sha256": "e2f4bf91be6555104377c9c5b7996b85a0037a763ebe2878394f349ae723c0fb",
+     "bytes": 34050873
+    },
+    {
+     "path": "4x_MangaJaNai_1300p_V1_ESRGAN_75k_fp16.onnx",
+     "sha256": "5c8b5f4f65ac27acbfbef19a72b11b4a7e07d3d6d636d2aed15f312971edfb2e",
+     "bytes": 34050873
+    },
+    {
+     "path": "4x_MangaJaNai_1400p_V1_ESRGAN_105k_fp16.onnx",
+     "sha256": "afcaa9d2f8bd0fdb1bc7420bc9a14c69a38066874b20546f2c5507ab3d7e2d62",
+     "bytes": 34050873
+    },
+    {
+     "path": "4x_MangaJaNai_1500p_V1_ESRGAN_105k_fp16.onnx",
+     "sha256": "e971db885c0ffbde1ba577c4f46e3df239981f55488377e0ee45f4ee88f4aaa1",
+     "bytes": 34050873
+    },
+    {
+     "path": "4x_MangaJaNai_1600p_V1_ESRGAN_70k_fp16.onnx",
+     "sha256": "e3c1e31818d0b928779170fa7a15615b0e22e86d89e1fff5f576e04f0a50dc36",
+     "bytes": 34050873
+    },
+    {
+     "path": "4x_MangaJaNai_1920p_V1_ESRGAN_105k_fp16.onnx",
+     "sha256": "738cdf38bb8a3c5f68967b1f4858712e95a14e42475756f5ad1ccd5979eb6e59",
+     "bytes": 34050873
+    },
+    {
+     "path": "4x_MangaJaNai_2048p_V1_ESRGAN_70k_fp16.onnx",
+     "sha256": "83cb47eafc689c7591e248b575b3af47f4396936296014934256898f81e483a7",
+     "bytes": 34050873
+    }
+   ]
+  },
+  {
+   "name": "models-illustrationjanai",
+   "version": "3.0.0",
+   "kind": "models",
+   "asset": "IllustrationJaNai_V3_ONNX_fp16.7z",
+   "url": "https://github.com/the-database/MangaJaNai/releases/download/3.0.0/IllustrationJaNai_V3_ONNX_fp16.7z",
+   "sha256": "bd7db0632b37b95b06410e99f95347980010b2ccc54730e2d68501f25bae898c",
+   "bytes": 112554037,
+   "installed_bytes": 132416092,
+   "files": [
+    {
+     "path": "2x_IllustrationJaNai_V3denoise_FDAT_M_unshuffle_30k_fp16.onnx",
+     "sha256": "6ddd207c5398287447800583172892d4881825e94b34b00953b8096a244c7d6e",
+     "bytes": 8750552
+    },
+    {
+     "path": "2x_IllustrationJaNai_V3denoise_SPAN_S_30k_fp16.onnx",
+     "sha256": "732cad426902ba3542e24c2fced545b0deca7dc663ccc2b19f35155a074bcd73",
+     "bytes": 852236
+    },
+    {
+     "path": "2x_IllustrationJaNai_V3detail_FDAT_M_unshuffle_40k_fp16.onnx",
+     "sha256": "7d4309efb7d7c32e5df36b1b018b92269a83f81e5dbf7b47e8611957091cfb5d",
+     "bytes": 8750552
+    },
+    {
+     "path": "2x_IllustrationJaNai_V3detail_SPAN_S_40k_fp16.onnx",
+     "sha256": "5a6a6ce471d2c5a1e6aa0eb62dcec26f32a70250d093b886d2bb0af368f0cfbe",
+     "bytes": 852236
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3denoise_FDAT_M_47k_fp16.onnx",
+     "sha256": "25ce1b78dc4366b5fe08b644d097c7feb0a2bd1f3960048421b54169ef82336e",
+     "bytes": 8726455
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3denoise_FDAT_XL_32k_fp16.onnx",
+     "sha256": "0a7027f34fbfb2797a4f0760df6401988d43473b08eff9029c03008fe113c421",
+     "bytes": 47878803
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3detail_FDAT_M_40k_fp16.onnx",
+     "sha256": "3d4ceeccca093097f0b73089d968d0929fddb11f5d1ad843b7a90c18f92b3ce7",
+     "bytes": 8726455
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3detail_FDAT_XL_27k_fp16.onnx",
+     "sha256": "32a85960b81bee3a1d21e2b181b01be6914aa58c2a87d029ae942ca169c8f1d4",
+     "bytes": 47878803
+    }
+   ]
+  },
+  {
+   "name": "models-illustrationjanai-fp32",
+   "version": "3.0.0",
+   "kind": "models",
+   "asset": "IllustrationJaNai_V3_ONNX_fp32.7z",
+   "url": "https://github.com/the-database/MangaJaNai/releases/download/3.0.0/IllustrationJaNai_V3_ONNX_fp32.7z",
+   "sha256": "8b38bfdc95f194fb18eaa51d7ca869839ebbb1c29bed1e7a943a65b372d090ac",
+   "bytes": 234850558,
+   "installed_bytes": 469450120,
+   "files": [
+    {
+     "path": "4x_IllustrationJaNai_V3denoise_DAT2_27k_fp32.onnx",
+     "sha256": "146cc9972457a1ebcab53b89e37d318106d17fec50695375f7a9f4ef1855ca7c",
+     "bytes": 75047925
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3detail_DAT2_28k_fp32.onnx",
+     "sha256": "cbf53484b12e3280559a312556dfdf1f329aeb64e9a44f6ef82cf7dd76ff317c",
+     "bytes": 75047925
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3detail_HAT_L_28k_fp32.onnx",
+     "sha256": "6b4403ec05b263f54326db21ebc0c24cd8caa973cf5da600cdf0e5b6269b03d5",
+     "bytes": 319354270
+    }
+   ]
+  },
+  {
+   "name": "models-illustrationjanai-bf16",
+   "version": "3.0.0",
+   "kind": "models",
+   "asset": "IllustrationJaNai_V3_ONNX_bf16.7z",
+   "url": "https://github.com/the-database/MangaJaNai/releases/download/3.0.0/IllustrationJaNai_V3_ONNX_bf16.7z",
+   "sha256": "48e292c3f92aa2df79f9f83c6318a6c2052c29e6ea9fe2ed23b61cc526900247",
+   "bytes": 93681845,
+   "installed_bytes": 250016203,
+   "files": [
+    {
+     "path": "4x_IllustrationJaNai_V3denoise_DAT2_27k_bf16.onnx",
+     "sha256": "78c1ba6bb07fa22640641baf52a28264432a3d05fc2f1055c8d45d9cab76d7b3",
+     "bytes": 43629421
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3detail_DAT2_28k_bf16.onnx",
+     "sha256": "331b46435bb1a882ceed39b6f9a4bff2190a4eb4539993fa9b4e5ca95b221479",
+     "bytes": 43629421
+    },
+    {
+     "path": "4x_IllustrationJaNai_V3detail_HAT_L_28k_bf16.onnx",
+     "sha256": "77a9a3033a198123916044b9ac17a2ea641a9efb2d24583ea3907d79c703c986",
+     "bytes": 162757361
+    }
+   ]
+  }
+ ]
+}

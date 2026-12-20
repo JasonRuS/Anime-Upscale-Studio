@@ -1,0 +1,115 @@
+/* Hallmark · shape: app screen · genre: atmospheric · theme: custom · redesign: full
+ * paper: graphite · accent: raspberry · display: Onest · body: Onest
+ * nav: existing dock · signature: matched source and output columns · states: active, paused, verified, archived
+ * axes: dark/grotesk/warm · posture: dark */
+/* Critique · Compare what changed before exposing advanced actions. Missing inspection data stays explicit. */
+.queue-page .result-report {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-sm);
+  color: var(--color-ink);
+}
+.result-report header,
+.result-actions,
+.episode-form .seg-row,
+.queue-log .field-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  flex-wrap: wrap;
+}
+.result-report header { font-size: var(--text-sm); color: var(--color-muted); }
+.result-report h3 {
+  font-size: var(--text-lg);
+  font-weight: 650;
+  color: var(--color-ink);
+  overflow-wrap: break-word;
+  min-width: 0;
+  margin: 0;
+}
+.result-report header strong { color: var(--color-success); font-weight: 550; margin-inline-start: auto; }
+.result-report table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.result-report :is(th, td) {
+  padding: var(--space-2xs) var(--space-xs);
+  text-align: end;
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.result-report th { font-weight: 500; color: var(--color-ink-2); }
+.result-report th:first-child { text-align: start; padding-inline-start: 0; }
+.result-report thead th {
+  padding-block: var(--space-xs);
+  border-block-end: 1px solid var(--color-rule);
+  color: var(--color-muted);
+}
+.result-report tbody tr:first-child > * { padding-block-start: var(--space-xs); }
+.result-report tbody tr:hover { background: var(--glass-control-hover); }
+.result-report td:nth-child(2) { color: var(--color-muted); }
+.result-report td:last-child { background: var(--glass-recessed); }
+.result-report td[data-changed="true"] { color: var(--color-gold); font-weight: 650; }
+.result-report p, .queue-resume, .queue-holds p, .episode-form p {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+}
+.queue-resume { color: var(--color-muted); }
+.queue-parallel { display: grid; min-width: 0; gap: var(--space-xs); padding-block: var(--space-sm); }
+.queue-parallel :is(h3, p) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.queue-parallel h3 { font-size: var(--text-md); }
+.queue-parallel p { color: var(--color-ink-2); font-size: var(--text-sm); }
+.queue-job-details > .queue-resume { margin-block-end: var(--space-sm); }
+.queue-holds {
+  display: grid;
+  gap: var(--space-2xs);
+  border-inline-start: 2px solid var(--color-warning);
+  padding-inline-start: var(--space-sm);
+}
+.queue-holds p, .result-report .result-warning { color: var(--color-warning); }
+.result-actions {
+  padding-block: var(--space-md);
+  gap: var(--space-xs);
+}
+.result-tools { border-block-start: 1px solid var(--color-rule); }
+.result-tools > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  color: var(--color-ink-2);
+  min-height: var(--control-h);
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+.result-tools > summary:hover { color: var(--color-ink); }
+.result-tools > summary::-webkit-details-marker { display: none; }
+.result-tools > .field-head { padding-block-start: var(--space-xs); }
+.queue-job-details .seg-row { flex-wrap: wrap; }
+.episode-form {
+  display: grid;
+  gap: var(--space-md);
+  padding: var(--space-md);
+}
+.episode-form label { display: grid; min-width: 0; gap: var(--space-xs); font-size: var(--text-sm); }
+.episode-form .control { width: 100%; min-width: 0; }
+.episode-form textarea.control {
+  height: min(38dvh, 360px);
+  resize: vertical;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+}
+.episode-form [role="alert"] { color: var(--color-error); overflow-wrap: anywhere; }
+.episode-form .seg-row { justify-content: flex-end; }
+@media (max-width: 620px) {
+  .result-report table { font-size: var(--text-xs); }
+  .result-report :is(th, td) { padding-inline: var(--space-2xs); }
+  .result-report header strong { width: 100%; }
+}

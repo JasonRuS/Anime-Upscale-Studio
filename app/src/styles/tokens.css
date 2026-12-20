@@ -1,0 +1,232 @@
+:root {
+  /* Hallmark spacing scale */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 36px;
+  --space-2xl: 56px;
+  --space-3xl: 80px;
+  --space-4xl: 120px;
+
+  /* App type scale: fixed ratio ~1.15, no fluid heads */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.09375rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.5rem;
+  --text-3xl: 1.75rem;
+  --text-display-s: 1.25rem;
+  --text-display: 1.5rem;
+  --text-section: 1.09375rem;
+  --text-title: 0.96875rem;
+  --text-lead: 0.9375rem;
+
+  /* Motion: transform and opacity (plus explicit surface states) */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 130ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  /* Layout */
+  --container: 1440px;
+  --gutter: 28px;
+  --gap-columns: 24px;
+  --section-gap-s: 18px;
+  --section-gap: 24px;
+  --section-gap-l: 32px;
+  --topbar-h: 60px;
+  --control-h: 36px;
+  --hit-min: 44px;
+
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /* Palette: Neon Crimson / Deep Obsidian Graphite / Pale Champagne Gold (OKLCH) */
+  --color-paper: oklch(13.2% 0.014 285);        /* Deep Obsidian Studio Ground */
+  --color-paper-2: oklch(19.8% 0.015 285);      /* Solid dark surface (dropdowns) */
+  --color-paper-3: oklch(24.8% 0.016 285);      /* Solid elevated surface */
+  --color-ink: oklch(97.0% 0.006 82);           /* Crisp warm ivory text (>13:1) */
+  --color-ink-2: oklch(89.2% 0.009 285);        /* Secondary ink */
+  --color-muted: oklch(73.8% 0.012 292);        /* Muted ink >= 5.3:1 on glass */
+  --color-field-edge: oklch(58.5% 0.016 285);   /* >= 3.4:1 control border contrast */
+  --color-rule: oklch(36.0% 0.018 285 / 0.58);  /* Specular hairline inside glass */
+
+  --color-accent: oklch(63.4% 0.251 18.2);      /* #FF244A Neon Crimson */
+  --color-accent-hover: oklch(68.4% 0.216 16.8);/* #FF5368 Luminous Crimson */
+  --color-accent-ink: oklch(13.2% 0.014 285);   /* Dark obsidian on #FF244A = 5.48:1 AA */
+  --color-focus: oklch(68.4% 0.216 16.8);
+
+  --color-gold: oklch(92.4% 0.068 90.5);        /* #F4E6B2 Pale Champagne Gold */
+  --color-gold-warm: oklch(95.8% 0.052 89.2);   /* #FFF0C9 Warm Optical Highlight */
+
+  --color-error: oklch(68.4% 0.216 16.8);
+  --color-warning: oklch(86.8% 0.115 86);
+  --color-success: oklch(77.5% 0.145 152);
+  --color-interpolation: oklch(82.8% 0.096 220);
+
+  /* Sculpted Liquid Glass Atmospheric Canvas (two fixed studio light blooms) */
+  --bg-liquid-canvas:
+    radial-gradient(ellipse 48rem 30rem at 15% 0%, color-mix(in oklab, var(--color-accent) 26%, transparent), transparent 78%),
+    radial-gradient(ellipse 38rem 27rem at 94% 7%, color-mix(in oklab, var(--color-gold) 13%, transparent), transparent 79%),
+    radial-gradient(ellipse 62rem 40rem at 65% 104%, color-mix(in oklab, var(--color-field-edge) 23%, transparent), transparent 80%),
+    var(--color-paper);
+
+  --studio-ambient: color-mix(in oklab, var(--color-accent) 10%, transparent);
+  --studio-reflection: color-mix(in oklab, var(--color-ink) 20%, transparent);
+  --studio-edge: color-mix(in oklab, var(--color-ink) 24%, transparent);
+  --studio-shadow: color-mix(in oklab, var(--color-paper) 83%, transparent);
+  --studio-raised: color-mix(in oklab, var(--color-paper-2) 85%, transparent);
+  --studio-frost:
+    radial-gradient(ellipse at 10% 0%, var(--studio-reflection), transparent 68%),
+    linear-gradient(155deg, var(--studio-ambient), transparent 60%),
+    var(--studio-raised);
+  --studio-selected:
+    radial-gradient(ellipse at 20% 5%, var(--studio-reflection), transparent 68%),
+    color-mix(in oklab, var(--color-accent) 18%, var(--color-paper-3));
+  --studio-surface:
+    linear-gradient(158deg, color-mix(in oklab, var(--color-field-edge) 24%, transparent), transparent 36%),
+    color-mix(in oklab, var(--color-paper-2) 78%, transparent);
+  --studio-backdrop: color-mix(in oklab, var(--color-paper) 62%, transparent);
+  --studio-rim: inset 0 1px 0 var(--studio-reflection), inset 0 -1px 0 var(--color-glass-bottom-edge),
+    0 16px 54px -21px var(--studio-shadow);
+  --studio-blur: blur(23px) saturate(155%);
+
+  /* Multi-layer Liquid Glass Surfaces */
+  --glass-topbar: linear-gradient(
+    180deg,
+    oklch(23.5% 0.018 285 / 0.76) 0%,
+    oklch(17.0% 0.014 285 / 0.68) 100%
+  );
+  --glass-dock: linear-gradient(
+    180deg,
+    oklch(13.5% 0.014 285 / 0.68) 0%,
+    oklch(16.8% 0.015 285 / 0.62) 100%
+  );
+  --glass-tab-pill: linear-gradient(
+    165deg,
+    color-mix(in oklab, var(--color-accent) 24%, oklch(28.5% 0.018 285 / 0.90)) 0%,
+    oklch(21.5% 0.016 285 / 0.88) 100%
+  );
+  --glass-panel: linear-gradient(
+    150deg,
+    oklch(26.8% 0.018 285 / 0.70) 0%,
+    oklch(20.0% 0.015 285 / 0.78) 48%,
+    oklch(17.4% 0.013 285 / 0.84) 100%
+  );
+  --glass-panel-head: linear-gradient(
+    180deg,
+    oklch(97.0% 0.010 85 / 0.055) 0%,
+    transparent 100%
+  );
+  --glass-recessed: linear-gradient(
+    180deg,
+    oklch(12.8% 0.013 285 / 0.74) 0%,
+    oklch(15.8% 0.014 285 / 0.66) 100%
+  );
+  --glass-hero-readout: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--color-accent) 13%, oklch(15.5% 0.015 285 / 0.84)) 0%,
+    color-mix(in oklab, var(--color-gold) 8%, oklch(14.5% 0.014 285 / 0.86)) 100%
+  );
+  --glass-control: linear-gradient(
+    180deg,
+    oklch(28.2% 0.018 285 / 0.72) 0%,
+    oklch(22.0% 0.015 285 / 0.80) 100%
+  );
+  --glass-control-hover: linear-gradient(
+    180deg,
+    oklch(32.0% 0.020 285 / 0.82) 0%,
+    oklch(25.2% 0.016 285 / 0.88) 100%
+  );
+  --glass-tile: linear-gradient(
+    150deg,
+    oklch(27.5% 0.018 285 / 0.68) 0%,
+    oklch(19.2% 0.014 285 / 0.78) 100%
+  );
+  --glass-tile-hover: linear-gradient(
+    150deg,
+    oklch(30.8% 0.020 285 / 0.76) 0%,
+    oklch(21.4% 0.015 285 / 0.84) 100%
+  );
+  --glass-tile-active: linear-gradient(
+    145deg,
+    color-mix(in oklab, var(--color-accent) 26%, oklch(25.5% 0.018 285 / 0.86)) 0%,
+    color-mix(in oklab, var(--color-gold) 7%, oklch(18.8% 0.015 285 / 0.88)) 100%
+  );
+  --glass-accent-active: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--color-accent) 26%, oklch(25.0% 0.016 285 / 0.88)) 0%,
+    color-mix(in oklab, var(--color-accent) 14%, oklch(19.5% 0.015 285 / 0.90)) 100%
+  );
+  --glass-primary: linear-gradient(
+    180deg,
+    var(--color-accent-hover) 0%,
+    var(--color-accent) 100%
+  );
+  --glass-lens-ring: radial-gradient(
+    circle at 50% 35%,
+    color-mix(in oklab, var(--color-accent) 22%, oklch(26.0% 0.018 285 / 0.85)) 0%,
+    oklch(17.5% 0.014 285 / 0.88) 100%
+  );
+
+  /* Directional Specular Glass Rims */
+  --color-glass-top-edge: oklch(97.0% 0.010 85 / 0.24);
+  --color-glass-edge: oklch(46.0% 0.018 285 / 0.58);
+  --color-glass-bottom-edge: oklch(26.0% 0.014 285 / 0.72);
+  --color-glass-specular: oklch(98.0% 0.010 85 / 0.18);
+  --color-glass-specular-soft: oklch(98.0% 0.010 85 / 0.08);
+  --color-glass-shadow: oklch(6.5% 0.010 285 / 0.58);
+
+  --blur-glass: blur(26px) saturate(175%);
+  --blur-topbar: blur(28px) saturate(185%);
+
+  --shadow-topbar:
+    inset 0 -1px 0 var(--color-glass-specular-soft),
+    0 10px 20px -6px var(--color-glass-shadow);
+  --shadow-glass:
+    inset 0 1px 0 var(--color-glass-specular),
+    inset 1px 0 0 var(--color-glass-specular-soft),
+    0 14px 20px -6px var(--color-glass-shadow);
+  --shadow-tile-active:
+    inset 0 1px 0 oklch(98.0% 0.012 85 / 0.28),
+    0 12px 20px -6px var(--color-glass-shadow);
+  --shadow-tab-pill:
+    inset 0 1px 0 oklch(98.0% 0.012 85 / 0.24),
+    0 4px 10px -2px var(--color-glass-shadow);
+  --shadow-control-inset: inset 0 1px 0 var(--color-glass-specular-soft);
+  --shadow-primary:
+    inset 0 1px 0 oklch(99.0% 0.010 85 / 0.34),
+    0 10px 18px -6px oklch(8.0% 0.015 285 / 0.62);
+
+  /* Status soft tints */
+  --color-accent-soft: color-mix(in oklab, var(--color-accent) 16%, var(--color-paper-2));
+  --color-gold-soft: color-mix(in oklab, var(--color-gold) 15%, var(--color-paper-2));
+  --color-error-soft: color-mix(in oklab, var(--color-error) 16%, var(--color-paper-2));
+  --color-warning-soft: color-mix(in oklab, var(--color-warning) 16%, var(--color-paper-2));
+  --color-success-soft: color-mix(in oklab, var(--color-success) 16%, var(--color-paper-2));
+  --color-backdrop: oklch(13.2% 0.014 285 / 0.82);
+
+  /* Fonts: Onest (Cyrillic geometric sans) + JetBrains Mono (figures & paths only) */
+  --font-display: "Onest Variable", "Onest", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Onest Variable", "Onest", ui-sans-serif, system-ui, sans-serif;
+  --font-outlier: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --radius-pill: 999px;
+  --rule-hair: 1px;
+  --shadow-card: var(--shadow-glass);
+  --tracking-display: -0.015em;
+}

@@ -1,0 +1,32 @@
+MIT License Notices (ONNX Runtime, Practical-RIFE / vs-mlrt ONNX exports)
+=========================================================================
+
+1. Microsoft ONNX Runtime
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+2. Practical-RIFE / vs-mlrt RIFE Models
+Copyright (c) 2022 Megvii Inc. / Practical-RIFE contributors
+Distributed under the MIT License (https://github.com/hzwer/Practical-RIFE).
+
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 Summary (AnimeJaNai Models)
+=====================================================================================
+The AnimeJaNai ONNX neural network weights in data/models/ are licensed under
+CC BY-NC-SA 4.0:
+- Attribution: Credit the-database / AnimeJaNai project.
+- NonCommercial: You may NOT use these models for commercial purposes.
+- ShareAlike: Adaptations must be shared under the same CC BY-NC-SA 4.0 license.
+Full legal text: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode

@@ -1,0 +1,157 @@
+/* Hallmark · v2.0.0 · app redesign · atmospheric · custom Coast · Onest and JetBrains Mono · original panorama on import, footage on review */
+/* Critique · Give footage the largest uninterrupted area. Keep navigation outside the drag region. */
+:root {
+  --graphite-paper:#101112;
+  --graphite-paper-2:#1a1c1e;
+  --graphite-paper-3:#282b2e;
+  --graphite-rule:#373b3e;
+  --graphite-accent:#a3d8d6;
+  --graphite-accent-hover:#b6edeb;
+  --graphite-accent-ink:#102221;
+
+  --color-paper:#101117;
+  --color-paper-2:#191b23;
+  --color-paper-3:#252832;
+  --color-rule:#333641;
+  --color-muted:#b1b5c5;
+  --color-ink:#fafaff;
+  --color-ink-2:#dce0ea;
+  --color-accent:#ff8295;
+  --color-accent-hover:#ff9daf;
+  --color-accent-ink:#241017;
+  --color-gold:#e0e4f4;
+  --color-gold-warm:var(--color-ink);
+  --color-focus:var(--color-accent);
+  --rail:108px;
+  --topbar-h:58px;
+  --radius-control:9px;
+  --radius-card:15px;
+  --shade:#090b15ee;
+  --veil:#090b15bd;
+  --clear:transparent;
+  --selection:color-mix(in srgb,var(--color-accent) 13%,var(--color-paper-2));
+  --glass-bevel:none;
+  --studio-rim:none;
+  --studio-frost:var(--color-paper-2);
+  --studio-surface:var(--color-paper-2);
+  --glass-control:var(--color-paper-3);
+  --glass-panel-head:var(--color-paper-2);
+  --glass-recessed:var(--color-paper);
+  --glass-hero-readout:var(--color-paper);
+  --glass-outer-edge:var(--color-rule);
+  --studio-edge:var(--color-rule);
+  --surface-grain:none;
+}
+html .studio-shell {background:var(--color-paper);box-shadow:none}
+.studio-shell .topbar {
+  min-height:var(--topbar-h);background:var(--color-paper-2);border-color:var(--color-rule);
+  padding-inline:16px;box-shadow:none;backdrop-filter:none;
+}
+.topbar .brand-mark {width:33px;height:33px;border-radius:9px}
+.topbar .brand-title {font-weight:600;letter-spacing:-.02em}
+.topbar .hw-trigger,.topbar .tablist {background:none;border:none;box-shadow:none}
+.topbar .tab-pill {border:none;background:var(--selection);border-radius:11px;box-shadow:none}
+.topbar .tab-pill::after {display:none}
+.topbar .tab-btn[aria-selected=true] {color:var(--color-accent)}
+.topbar .tab-btn:hover {background:var(--color-paper-3);border-radius:11px}
+@media(min-width:981px) {
+  .studio-shell:has(.tablist) {padding-left:var(--rail)}
+  .studio-shell:has(.tablist) .topbar {margin-left:calc(-1 * var(--rail));height:var(--topbar-h)}
+  .studio-shell .topbar .tablist {
+    position:fixed;inset:var(--topbar-h) auto 0 0;width:var(--rail);flex-direction:column;
+    justify-content:flex-start;align-items:stretch;gap:8px;padding:20px 8px;overflow:auto;
+    border-radius:0;border-right:1px solid var(--color-rule);background:var(--color-paper-2);
+  }
+  .topbar .tablist .tab-btn {flex-direction:column;justify-content:center;gap:8px;min-height:70px;padding:0;font-size:12px;font-weight:500}
+  .topbar .tablist .tab-label {display:inline}
+  .topbar .tablist .tab-btn>svg {width:24px;height:24px}
+  .topbar .tablist .tab-count {position:absolute;top:3px;right:6px;display:inline-flex}
+  .topbar .tablist #tab-settings {margin-top:auto}
+  .topbar .brand-lockup,.topbar .brand-title {display:block}
+  .topbar .brand-sub {display:none}
+}
+.studio-shell .workspace {padding-top:20px}
+.studio-content :is(.panel,.queue-job,.catalog-disclosure),.studio-shell .panel .panel-head {
+  background:var(--color-paper-2);color:var(--color-ink);border-color:var(--color-rule);box-shadow:none;backdrop-filter:none
+}
+.studio-content .panel {border-radius:var(--radius-card)}
+.studio-shell .btn {box-shadow:none;font-weight:600}
+.studio-shell .btn-primary {background:var(--color-accent);color:var(--color-accent-ink);border-color:var(--clear);box-shadow:none}
+.studio-shell .btn-secondary {background:var(--color-paper-3);border-color:var(--color-rule)}
+.workbench-modes {background:var(--color-paper-2);border-radius:11px;padding:4px}
+.workbench-modes button {border-radius:8px;color:var(--color-muted);padding:8px 16px}
+.workbench-modes button[aria-pressed=true] {background:var(--selection);border-color:var(--clear);color:var(--color-accent)}
+.studio-content .source-screen:has(.dropzone)>.panel-body {padding:0;gap:0}
+.studio-content .render-wizard .source-screen .dropzone {
+  padding:0;gap:0;display:block;min-height:0;border:0;background:none;text-align:left;overflow:hidden;border-radius:var(--radius-card);box-shadow:none;
+}
+.source-screen .dropzone[data-drag=true] {outline:3px solid var(--color-accent);outline-offset:-3px}
+.coast-scene {
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;
+  min-height:clamp(355px,55dvh,580px);padding:clamp(24px,4vw,60px);
+  background:linear-gradient(90deg,var(--shade),var(--veil) 26%,var(--clear) 68%),
+    linear-gradient(0deg,var(--veil),var(--clear) 55%),var(--desk-art, url("../assets/coast.png")) 80% center/cover;
+}
+.studio-content .render-wizard .source-screen .coast-scene .dropzone-title {font-size:36px;font-weight:650;letter-spacing:-.035em;line-height:1.13;color:var(--color-ink);overflow-wrap:break-word;min-width:0}
+.coast-scene p {font-size:16px;margin:8px 0 24px;color:var(--color-ink-2)}
+.coast-scene .source-actions,.import-options {justify-content:flex-start;gap:12px}
+.coast-scene .source-actions .btn {min-height:44px;padding-inline:16px}
+.coast-scene .source-actions :is(.btn-secondary,.btn-ghost) {background:var(--veil);border:1px solid var(--color-field-edge);color:var(--color-ink)}
+.coast-scene .source-actions :is(.btn-secondary,.btn-ghost):hover {background:var(--color-paper-3)}
+.import-options {display:flex;flex-wrap:wrap;align-items:center;padding:16px 24px}
+.studio-content .render-wizard .source-screen .import-options .field-hint {margin:0 0 0 auto;max-width:none}
+.smart-frame img.smart-sample {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:85% center}
+.smart-frame>span {background:var(--shade);color:var(--color-ink)}
+.smart-choice .size-diagram {flex:none}
+.smart-choice[aria-pressed=true] .size-diagram {color:var(--color-accent)}
+.smart-target .smart-choice {border-radius:10px}
+.smart-target .check-row {flex-direction:row-reverse;justify-content:space-between}
+.studio-content .smart-source .smart-frame {border-color:var(--color-rule);border-radius:10px}
+.studio-content .summary-output {background:var(--color-paper)}
+@media(max-width:980px) {
+  .studio-shell .topbar {padding-inline:8px;gap:4px}
+  .coast-scene {background-position:78% center;min-height:380px}
+  .studio-content .render-wizard .source-screen .coast-scene .dropzone-title {font-size:28px}
+}
+@media(max-width:680px) {
+  .coast-scene {padding:20px 16px;min-height:435px;background-image:linear-gradient(0deg,var(--shade) 10%,var(--veil) 68%,var(--clear) 94%),var(--desk-art, url("../assets/coast.png"));background-position:83% center;background-size:cover}
+  .coast-scene .source-actions .btn {padding-inline:12px}
+  .import-options {padding:16px}
+  .workbench-modes button {padding-inline:12px}
+}
+.studio-content .source-screen:has(.dropzone) .panel-body,
+.studio-content .source-screen .dropzone,
+.source-screen .dropzone > :is(.coast-scene,.import-options) {
+  width:100%;max-width:none;min-width:0;justify-self:stretch;align-self:stretch
+}
+.studio-content .workbench-bar .workbench-modes button[aria-pressed=true] {
+  border-color:var(--clear);background:var(--selection);color:var(--color-accent)
+}
+@media(max-width:680px) {
+  .smart-identity>div:first-child {flex-basis:100%}
+  .smart-identity {gap:4px}
+}
+
+html {scrollbar-color:var(--color-field-edge) var(--color-paper)}
+::selection {background:var(--color-accent);color:var(--color-accent-ink)}
+.studio-shell button:focus-visible {outline:2px solid var(--color-focus);outline-offset:2px}
+.studio-shell .btn:active:not(:disabled) {opacity:.82}
+
+
+:root[data-appearance="graphite"] {
+  --color-paper:var(--graphite-paper);
+  --color-paper-2:var(--graphite-paper-2);
+  --color-paper-3:var(--graphite-paper-3);
+  --color-rule:var(--graphite-rule);
+  --color-accent:var(--graphite-accent);
+  --color-accent-hover:var(--graphite-accent-hover);
+  --color-accent-ink:var(--graphite-accent-ink);
+}
+@media(max-width:540px) {
+  .studio-content .settings-rail {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:1200px) {
+  .studio-shell .topbar .brand-sub {display:block}
+}
+.catalog-disclosure:not([open]) > :not(summary) {display:none}
+.wizard-step-content #frame-review {scroll-margin-top:0}

@@ -1,0 +1,79 @@
+Anime Upscale Studio — Сведения о лицензиях и сторонних компонентах
+==========================================================================
+
+ВАЖНОЕ УСЛОВИЕ РАСПРОСТРАНЕНИЯ (НЕКОММЕРЧЕСКОЕ ИСПОЛЬЗОВАНИЕ):
+В состав полной портативной поставки входят нейросетевые модели проекта
+AnimeJaNai (CC BY-NC-SA 4.0). Вследствие этого сборка с включёнными моделями
+AnimeJaNai предназначена ТОЛЬКО ДЛЯ НЕКОММЕРЧЕСКОГО ИСПОЛЬЗОВАНИЯ.
+
+1. Приложение Anime Upscale Studio (оболочка Tauri 2 / Rust / React)
+   Лицензия: GNU General Public License v3.0 or later (GPL-3.0-or-later)
+   Исходный код приложения поставляется в папке app/ проекта.
+
+2. Модели апскейла AnimeJaNai V3.1 и SD V1beta34
+   Авторы: the-database / AnimeJaNai
+   Источник: https://github.com/the-database/VideoJaNai/releases/tag/2.14.3
+   Лицензия: Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+             International (CC BY-NC-SA 4.0)
+   Полный текст: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+3. Модели подавления мерцания vs-temporalfix (s1 / s2 / s3)
+   Лицензия: Apache License 2.0 (см. LICENSES/vs_temporalfix_LICENSE.txt)
+
+4. Модели интерполяции кадров RIFE v4.26, RIFE v4.26 Heavy и RIFE v4.22 Lite (FP16 ONNX)
+   Авторы: Practical-RIFE (megvii-research/ECCV2022-RIFE), экспорт ONNX:
+           the-database/animejanai-inference (models-rife-fp16-2)
+   Лицензия: MIT License (см. LICENSES/MIT-AND-CC-NOTICES.txt)
+
+5. FFmpeg и FFprobe 9.1 (общая сборка gyan.dev full_build-shared)
+   Источник бинарной сборки: https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+   Официальные исходные коды FFmpeg 9.1:
+   https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+   Лицензия: GNU General Public License v3.0 (см. LICENSES/ffmpeg_LICENSE.txt)
+
+6. Microsoft ONNX Runtime 1.24.4 (onnxruntime.dll)
+   Лицензия: MIT License (c) Microsoft Corporation (см. LICENSES/MIT-AND-CC-NOTICES.txt)
+
+7. Microsoft DirectML 1.15.4 (DirectML.dll)
+   Лицензия: Microsoft Software License Terms — DirectML Redistributable Package
+   (см. LICENSES/DirectML_LICENSE.txt; допускается использование только на Windows и Xbox)
+
+8. Библиотеки среды выполнения Microsoft Visual C++ (msvcp140*.dll, vcruntime140*.dll)
+   Поставляются локально (app-local deployment) в соответствии с условиями
+   распространения Microsoft Visual C++ Redistributable для Visual Studio 2015–2022.
+
+9. NVIDIA TensorRT 11.4.0.106, TensorRT for RTX 1.7.1.116 и CUDA Runtime 13.4
+   Файлы: nvinfer_11.dll, nvinfer_plugin_11.dll, nvonnxparser_11.dll,
+          nvinfer_builder_resource_*.dll, trtexec.exe, cudart64_13.dll,
+          tensorrt_rtx_*.dll (в папке data/runtime/)
+   Лицензия: NVIDIA TensorRT Software License Agreement и NVIDIA CUDA Toolkit EULA.
+   Уведомления третьих сторон NVIDIA: LICENSES/TensorRT_Acknowledgements.txt и
+   LICENSES/CUDA_LICENSE.txt.
+
+10. Нейросетевой движок animejanai-inference (aji v0.35.1)
+    Файлы: aji_encode.exe, aji.dll, aji_cuda.dll, aji_dml.dll, aji_trt.dll, aji_trtrtx.dll, aji_vk.dll
+    Официальный репозиторий исходного кода:
+    https://github.com/the-database/animejanai-inference/tree/v0.35.1
+    Примечание о лицензии: в официальном репозитории animejanai-inference отсутствует
+    отдельный файл LICENSE; бинарные файлы включены в полную портативную сборку для
+    личного некоммерческого использования по аналогии с официальной поставкой VideoJaNai.
+
+    Опциональный предпросмотр D3D11 использует локальную сборку aji_encode v0.35.1
+    с каналом вывода текстур и NVIDIA CUDA Runtime 13.2.51. Условия CUDA входят
+    в пакет под именем data/preview-runtime/CUDA-LICENSE.txt.
+
+11. Опциональные пакеты (загружаются по запросу пользователя во вкладке «Компоненты»):
+    - VapourSynth R82 (LGPL v2.1), Python Embeddable 3.12.10 (PSF License),
+      FFMS2 5.0 (MIT/GPLv3) и VS-DRBA / PyTorch (BSD-3-Clause / GPLv3) в data/components/vsdrba/.
+
+12. Real-ESRGAN Anime 6B ×4 (отдельная загрузка)
+    Веса RealESRGAN_x4plus_anime_6B.pth, copyright (c) 2021 Xintao Wang.
+    Публичный ONNX-экспорт SkillSafe из оригинальных весов.
+    Лицензия: BSD 3-Clause, LICENSES/Real-ESRGAN_LICENSE.txt.
+    https://github.com/xinntao/Real-ESRGAN/releases/tag/v0.2.2.4
+    https://huggingface.co/skillsafe-ai/realesrgan-x4plus-anime-6b
+
+13. AnimeJaNai HD V3 UltraCompact ×2 и SuperUltraCompact ×2 (отдельная загрузка)
+    Автор: the-database. Оригинальные неизменённые веса ONNX.
+    Лицензия моделей: CC BY-NC-SA 4.0, https://creativecommons.org/licenses/by-nc-sa/4.0/
+    https://github.com/the-database/mpv-AnimeJaNai/releases/tag/3.0.0

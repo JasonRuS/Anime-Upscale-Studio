@@ -1,0 +1,118 @@
+{
+  "engine/aji_encode.exe": {
+    "sha256": "86cbe7d3b794ef5e206bb0e31268c6e3152b2b5ce2f6ebfd92e6b738d3294a5f",
+    "bytes": 165376
+  },
+  "engine/aji.dll": {
+    "sha256": "20b439b2a1181fa5ae60d747c1b90ab356c9883a762ddd42523db55160d7e078",
+    "bytes": 176640
+  },
+  "engine/aji_dml.dll": {
+    "sha256": "a101ed5dd53d08fe22e23f86f4769dd90ae2e877bf3e78f755d3cf78ecbeca6a",
+    "bytes": 333312
+  },
+  "engine/aji_trt.dll": {
+    "sha256": "a1d25fbcfd303696a84e5013850813cb480a5bc21cdf4710b995c665ddc6a5be",
+    "bytes": 61303808
+  },
+  "engine/aji_trtrtx.dll": {
+    "sha256": "a489ce8ef12067fe71dcc77b9e7dfbab18360f08f596d3e66cfc0a1415124040",
+    "bytes": 61299712
+  },
+  "engine/aji_vk.dll": {
+    "sha256": "a390fa86da0a3d2c3f42356da8e5f6f8c1da2b998e3444824e7e7fe59a57c3d2",
+    "bytes": 30939136
+  },
+  "engine/onnxruntime.dll": {
+    "sha256": "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
+    "bytes": 17328152
+  },
+  "engine/DirectML.dll": {
+    "sha256": "9c9e6d822561c6c41b90e6994b3e8857cf1d66dbfb1e0c4c799c7c89b4e92da1",
+    "bytes": 18527776
+  },
+  "engine/avcodec-63.dll": {
+    "sha256": "681867c13355a458bfed0cd0308811947dbf7c0966980da8bf6fc1d8e3bb3c12",
+    "bytes": 101891072
+  },
+  "engine/avdevice-63.dll": {
+    "sha256": "37b6e1e1d24644c161cfb3f4fa960ee83f04d826403edfd3905a5dc8b76daa16",
+    "bytes": 7315456
+  },
+  "engine/avfilter-12.dll": {
+    "sha256": "d7a6efc95a3299dad4b1c1f46f45cf0a411864df1c77f9e5845601b5835eda10",
+    "bytes": 103058432
+  },
+  "engine/avformat-63.dll": {
+    "sha256": "cb0b375e21ac951f459ab6a537e9650c8f564c6ca2800604b954a8d33a3092a8",
+    "bytes": 26705920
+  },
+  "engine/avutil-61.dll": {
+    "sha256": "9f1310551040599ff02ffac0bfb8dfd64c39a418bf88fb4a023605169da9a36a",
+    "bytes": 3195392
+  },
+  "engine/swresample-7.dll": {
+    "sha256": "cb84faa87156cb6bed9eaf808057f26bfa075728488af498876ecc1d6a861847",
+    "bytes": 562688
+  },
+  "engine/swscale-10.dll": {
+    "sha256": "65fdc78731a5f1cc3eeaac2aa16623ca4bc922731c0add73b95aee23a57d2b5c",
+    "bytes": 2513408
+  },
+  "engine/ffmpeg.exe": {
+    "sha256": "d412d9e0370b8555f4a706442108761c11d9c874ab2881f35b27e653fd1c607e",
+    "bytes": 666624
+  },
+  "engine/ffprobe.exe": {
+    "sha256": "c7732950f4a99f15e42e076a5490d5e0a2874c0648ee4ab95336cd378c03f86f",
+    "bytes": 275968
+  },
+  "models/2x_AnimeJaNai_HD_V3.1_Balanced_SPANF3_b8f64_unshuffle_fp16.onnx": {
+    "sha256": "b308e93c3dda3c4f9f968295b2b7b8d1c0583a711bca53a08d51134d9d1cbd5c",
+    "bytes": 1971970
+  },
+  "models/2x_AnimeJaNai_HD_V3.1_Performance_SPANF3_b5f48_unshuffle_fp16.onnx": {
+    "sha256": "7b804d87320f37b7269d6e27796046fbd975e95e2aa1f65d5557f52a36282716",
+    "bytes": 740318
+  },
+  "models/2x_AnimeJaNai_HD_V3.1Sharp1_Balanced_SPANF3_b8f64_unshuffle_fp16.onnx": {
+    "sha256": "dde763c8202cfebac5ec030ea6644f3ee339ea35bbda8a76e257405399552f0f",
+    "bytes": 1971970
+  },
+  "models/2x_AnimeJaNai_HD_V3.1Sharp1_Performance_SPANF3_b5f48_unshuffle_fp16.onnx": {
+    "sha256": "72246eded3aab52f8d1a71613c0a1d900734b358d1820b62eb36f1ed376e1cf4",
+    "bytes": 740318
+  },
+  "models/2x_AnimeJaNai_SD_V1beta34_Compact_1x3xHxW_dyn-HW_strong_fp16_op21_dynamo.onnx": {
+    "sha256": "ded46591ddfaeb22b3daaf84ad7b36838335aa3efca66acfa36177ce4ab21eb5",
+    "bytes": 1212903
+  },
+  "models/temporalfix_s1_v1.1_op18_fp16.onnx": {
+    "sha256": "90deed0d4b672c918e112a760107455a9a1689db22b5b45311b23953ab3dd35f",
+    "bytes": 1200722
+  },
+  "models/temporalfix_s2_v1_op18_fp16.onnx": {
+    "sha256": "9d6c7f6f3d63ebe5b4db0d715f9760c949d7dc1fe8142fce48ccfedcca62a477",
+    "bytes": 1200722
+  },
+  "models/temporalfix_s3_v1_op18_fp16.onnx": {
+    "sha256": "671aa090c89fa048dd3051551fe34f081291a902713831afedafa17fb7dda333",
+    "bytes": 1200722
+  },
+  "rife/rife_v4.26.onnx": {
+    "sha256": "3a683f91682a46021f715d7fdf3da46e0a37ee933c176efb0175728aafc977d0",
+    "bytes": 11391702
+  },
+  "rife/rife_v4.26_heavy.onnx": {
+    "sha256": "418351da11dbb2ea39309fca0f444356e2a403e3854928d119777f9ac772c72f",
+    "bytes": 11508464
+  },
+  "rife/rife_v4.22_lite.onnx": {
+    "sha256": "a1e22fb7e6efdfdbdf1179c7f203428a1d808083479f0b23fb923ed6467b3995",
+    "bytes": 9782154
+  },
+  "engine/aji_cuda.dll": {
+    "sha256": "dd3bc141ca57657cb5464ceae4bff370a7b92ce4773a96af3939301085192cae",
+    "bytes": 61191680
+  }
+}
