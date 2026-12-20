@@ -69,6 +69,15 @@ export function App() {
   const openSettingsPage = useStudioStore((s) => s.openSettingsPage);
   const init = useStudioStore((s) => s.init);
   const queue = useStudioStore((s) => s.queue);
+  const engineChecked=useRef(false);
+  useEffect(()=>{
+    if(booting||bootError||queue.running||engineChecked.current||!isTauriEnv()||localStorage.getItem("aus.autoEngine")!=="yes")return;
+    engineChecked.current=true;
+    void invoke<boolean>("update_managed_engine").then(changed=>{
+      localStorage.setItem("aus.engineResult",changed?"updated":"checked");
+    }).catch(e=>localStorage.setItem("aus.engineResult","error "+String(e)))
+      .finally(()=>window.dispatchEvent(new Event("aus-engine-result")));
+  },[booting,bootError,queue.running]);
   const hardware = useStudioStore((s) => s.hardware);
   const settings = useStudioStore((s) => s.settings);
   const updateAppSettings = useStudioStore((s) => s.updateAppSettings);

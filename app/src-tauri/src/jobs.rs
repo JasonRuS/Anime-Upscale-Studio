@@ -497,6 +497,7 @@ pub fn start_comparison(app: &AppHandle) {
 fn start_workers(app: &AppHandle, allow_parallel: bool) {
     let components = app.state::<crate::components::ComponentManager>();
     let _gate = components.removal_gate.lock().unwrap();
+    if components.engine_busy() {return;}
     let q = app.state::<Queue>();
     q.stop_after_current.store(false, Ordering::SeqCst);
     if !q.running.swap(true, Ordering::SeqCst) {
@@ -2661,7 +2662,7 @@ async fn run_chunked_aji(
         if cancelled.load(Ordering::SeqCst) { return Err("cancelled".into()); }
         let mut hash = Sha256::new();
         hash.update(b"verified-segments-v2");
-        if adaptive {hash.update(b"adaptive-v5-subtitles");hash.update(shared_identity.as_bytes());}
+        if adaptive {hash.update(b"adaptive-v6-neural");hash.update(shared_identity.as_bytes());}
         hash.update(source.as_bytes());
         hash.update(serde_json::to_vec(&job.settings).map_err(|error| error.to_string())?);
         hash.update(serde_json::to_vec(stage_settings).map_err(|error| error.to_string())?);
@@ -2883,8 +2884,8 @@ async fn run_chunked_aji(
             let ini=engine::conf_ini(&seg_set,app_settings,work_media,&work_plan.backend);
             std::fs::write(&scene_conf,&ini).map_err(|e|e.to_string())?;
             if let Some((from,to))=input.file_name().and_then(|n|n.to_str()).and_then(|n|file_ranges.get(n)) {
-                if (*from<150000 || *to>dur_ms-150000) && *to-*from<=150000 {
-                    let key=format!("{}{}{:?}{:?}{:?}{:?}{:?}{:?}",shared_identity,ini,seg_set.encode,out_fps,work_plan.est_video_kbps,seg_set.final_size,seg_set.mastering,work_media.video.as_ref().map(|v|(v.width,v.height,&v.pix_fmt,&v.color_space,&v.color_primaries,&v.color_transfer,&v.color_range)));
+                if to > from && !needs_qc_balance(Some((*from,*to)), &seg_set.qc_balanced_seconds) {
+                    let key=format!("v6|{:?}|{:?}|{:?}|{:?}|{:?}|{}{}{:?}{:?}{:?}{:?}{:?}{:?}",work_plan.device_arg,work_plan.backend,seg_set.reuse_held_frames,seg_set.restore,seg_set.internal_force_ffv1,shared_identity,ini,seg_set.encode,out_fps,work_plan.est_video_kbps,seg_set.final_size,seg_set.mastering,work_media.video.as_ref().map(|v|(v.width,v.height,&v.pix_fmt,&v.color_space,&v.color_primaries,&v.color_transfer,&v.color_range)));
                     cached=crate::lab::reusable(&paths.ffmpeg_exe(),input,&paths.cache,&key).await;
                 }
             }
@@ -2894,7 +2895,7 @@ async fn run_chunked_aji(
                     let digest=crate::components::sha256_file(&seg_out)?;
                     atomic_write(&seg_done,digest.as_bytes())?;
                     q.update(ctx.id,|j|{if let Some(s)=j.segments.get_mut(idx){s.saved=true;}});
-                    ctx.log("Reused identical opening/ending segment");
+                    ctx.log("Reused verified scene without inference");
                     seg_outputs.push(seg_out);
                     continue;
                 }
@@ -2988,7 +2989,7 @@ async fn run_chunked_aji(
         let digest=tokio::task::spawn_blocking(move || crate::components::sha256_file(&file)).await.map_err(|e|e.to_string())??;
         atomic_write(&seg_done, digest.as_bytes())?;
         if let Some(path)=cached {
-            if !path.exists() && std::fs::hard_link(&seg_out,&path).is_ok() {
+            if !path.exists() && (std::fs::hard_link(&seg_out,&path).is_ok() || std::fs::copy(&seg_out,&path).is_ok()) {
                 let _=atomic_write(&path.with_extension("sha256"),digest.as_bytes());
             }
         }
@@ -4118,8 +4119,18 @@ pub(crate) async fn write_sequence(paths: &PortablePaths, r: &RenderSettings, in
     result
 }
 
+// Limit stroke closing and local contrast recovery to bright glyphs with
+// a neighbouring dark outline. Keep the original chroma and upper frame.
+pub(crate) fn text_reconstruction(ten_bit: bool) -> String {
+    let peak = if ten_bit {1023} else {255};
+    format!("split=4[txtbase][txtlight][txtdark][txtink];[txtlight]dilation=coordinates=24,erosion=coordinates=24,unsharp=5:5:0.65:5:5:0[txtfixed];[txtdark]erosion,erosion[txtlow];[txtink][txtlow]blend=all_expr='if(gte(Y,H*0.72)*gt(A,0.54*{peak})*gt(A-B,0.28*{peak}),0.75*{peak},0)',dilation=coordinates=24[txtmask];[txtbase][txtfixed][txtmask]maskedmerge=planes=1")
+}
+
 pub(crate) fn post_video_filters(paths: &PortablePaths, r: &RenderSettings) -> Vec<String> {
     let mut filters = Vec::new();
+    if r.restore.enabled && r.restore.reconstruct_text {
+        filters.push(text_reconstruction(r.encode.pix_fmt.ends_with("10") || r.encode.encoder=="prores_ks"));
+    }
     if r.mastering.deband { filters.push("deband=1thr=0.02:2thr=0.02:3thr=0.02:blur=1".into()); }
     if r.mastering.grain_strength > 0 {
         filters.push(format!("noise=alls={}:allf=t+u", r.mastering.grain_strength.min(25)));

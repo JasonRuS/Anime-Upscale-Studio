@@ -20,6 +20,7 @@ export function Remaster({noise}:{noise?:number}){
    {noise!=null&&<button className="btn btn-secondary btn-sm" onClick={()=>tune({denoise:noise})}>{tr("По анализу","Suggested")} · {noise.toFixed(1)}</button>}
    <button className="btn btn-ghost btn-sm" onClick={()=>tune({enabled:!r.enabled})}>{r.enabled?tr("Отключить","Disable"):tr("Включить","Enable")}</button>
   </div>
+  <label className="check-row"><input type="checkbox" checked={!!r.reconstruct_text} onChange={e=>tune({reconstruct_text:e.target.checked})}/>{tr("Восстановить штрихи светлых субтитров внизу кадра","Restore bright subtitle strokes at the bottom")}</label>
   <label className="check-row"><input type="checkbox" checked={r.protect_lines!==false} onChange={e=>tune({protect_lines:e.target.checked})}/>{tr("Беречь контуры и линии глаз при шумоподавлении","Protect outlines and eye details during denoising")}</label>
   {(["deblock","stabilize"] as const).map(k=><label key={k} className="check-row"><input type="checkbox" checked={!!r[k]} onChange={e=>tune({[k]:e.target.checked})}/>{k==="deblock"?tr("Смягчить границы блоков MPEG","Reduce MPEG blocking"):tr("Стабилизировать дрожание кадра","Stabilize frame shake")}</label>)}
   {([["denoise",tr("Шумоподавление","Denoise"),0,4,.1],["exposure",tr("Яркость","Brightness"),-.15,.15,.01],["contrast",tr("Контраст","Contrast"),.7,1.3,.01],["saturation",tr("Насыщенность","Saturation"),.5,1.8,.01]] as const).map(([k,label,min,max,step])=>{
@@ -61,7 +62,7 @@ export function Inspection({job,sec,seek}:{job:Job;sec:number;seek:(n:number)=>v
     ["hd-balanced","hd-sharp-balanced"].every(id=>useStudioStore.getState().models.some(m=>m.installed&&m.id===id));
  async function repairScenes(){
    const ok=await useStudioStore.getState().enqueueCustom({...job.settings,auto_model:false,adaptive_scenes:true,
-     chain:[{...job.settings.chain[0],model:"hd-balanced"}],episode_overrides:{},reuse_held_frames:false,
+     chain:[{...job.settings.chain[0],model:"hd-balanced"}],episode_overrides:{},
      qc_balanced_seconds:points,skip_existing_outputs:false,name_template:"{name} [QC-"+Date.now()+"]"},[job.media],false,false);
    setMsg(ok?tr("Новая версия добавлена в очередь","New version queued"):tr("Проверьте параметры очереди","Check queue settings"));
  }
@@ -94,7 +95,7 @@ export function Inspection({job,sec,seek}:{job:Job;sec:number;seek:(n:number)=>v
  <p>{tr("Затемнения и статичные планы могут быть частью оригинала.","Fades and held shots can be intentional.")}</p>
  {audit.motion_flags.map(([sec,kind],i)=><button type="button" className="btn btn-ghost btn-sm" key={i} onClick={()=>seek(sec)}>{kind==="black"?tr("Чёрный кадр","Black"):tr("Стоп-кадр","Still")} · {sec.toFixed(2)} s</button>)}</details>}
  {canRepair&&<details><summary>{tr("Повторная обработка по отчёту","Reprocess from report")} · {points.length}</summary>
- <p>{tr("Полный рендер в отдельный файл. На отмеченных сценах — Balanced, на остальных модель выбирается автоматически.","Full render to a separate file. Flagged scenes use Balanced, other scenes use adaptive selection.")}</p>
+ <p>{tr("Результат сохранится отдельно. Отмеченные сцены пройдут через Balanced. Остальные Studio возьмёт из проверенного кэша, если он доступен.","Separate output. Flagged scenes use Balanced. Other scenes reuse the verified cache when available.")}</p>
  <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy} onClick={()=>void run("repair",repairScenes)}>{tr("Добавить новую версию в очередь","Queue new version")}</button></details>}
  {audit.alerts.map(([t,s,k])=><div className="desk-row" key={t+k}><button className="btn btn-ghost" onClick={()=>seek(t)}>{labels[k]} · {t.toFixed(2)} s</button>
  {canSoften&&["unstable","edges","lines","noise","flicker"].includes(k)&&

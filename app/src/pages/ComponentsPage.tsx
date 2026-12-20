@@ -60,6 +60,13 @@ export function ComponentsPage() {
   const [release,setRelease]=useState<Release|null>();
   const [downloading,setDownloading]=useState(false);
   const [downloaded,setDownloaded]=useState("");
+  const [autoEngine,setAutoEngine]=useState(()=>localStorage.getItem("aus.autoEngine")==="yes");
+  const [engineResult,setEngineResult]=useState(()=>localStorage.getItem("aus.engineResult"));
+  useEffect(()=>{
+    const sync=()=>setEngineResult(localStorage.getItem("aus.engineResult"));
+    window.addEventListener("aus-engine-result",sync);
+    return ()=>window.removeEventListener("aus-engine-result",sync);
+  },[]);
   const [auto,setAuto]=useState(()=>localStorage.getItem("aus.autoUpdates")==="yes");
   async function getUpdate(){
     if(!release?.newer || downloading)return;
@@ -530,6 +537,10 @@ export function ComponentsPage() {
         <label className="check-row"><input type="checkbox" checked={auto} onChange={e=>{
           setAuto(e.target.checked);localStorage.setItem("aus.autoUpdates",e.target.checked?"yes":"no");
         }}/>{tr("Проверять версию Studio при открытии компонентов","Check Studio on opening Components")}</label>
+        <label className="check-row"><input type="checkbox" checked={autoEngine} onChange={e=>{
+          setAutoEngine(e.target.checked);localStorage.setItem("aus.autoEngine",e.target.checked?"yes":"no");
+        }}/>{tr("При запуске обновлять установленный движок до версии, проверенной для этой Studio","At startup, update the installed engine to the version verified for this Studio")}</label>
+        {autoEngine&&engineResult&&<small role="status">{engineResult==="updated"?tr("Движок обновлён","Engine updated"):engineResult==="checked"?tr("Проверка движка завершена","Engine check complete"):engineResult}</small>}
         {release!==undefined && <div className="setup-readiness" role="status"><div>
           <strong>Anime Upscale Studio {release?.current}</strong>
           <p>{!release ? tr("Релиз недоступен. Проверьте подключение и доступ к GitHub.","Release unavailable. Check network and GitHub access.")

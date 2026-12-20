@@ -245,6 +245,7 @@ pub fn needs_ffv1_intermediate(r: &RenderSettings, media: &MediaInfo) -> bool {
             .is_some_and(|v| crate::wave5::effective_descaling_dims(r.descaling_height, v.width, v.height).is_some());
     media.is_image
         || r.internal_force_ffv1
+        || (r.restore.enabled && r.restore.reconstruct_text)
         || descale_credit_mask
         || r.mastering.deband
         || r.mastering.grain_strength > 0

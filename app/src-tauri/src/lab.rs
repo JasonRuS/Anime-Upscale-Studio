@@ -19,6 +19,7 @@ pub struct Reading {
     pub flicker: f64,
     pub text_like: bool,
     pub thin_lines: bool,
+    pub cgi_score: f64,
     pub possible_cgi: bool,
     pub model: &'static str,
 }
@@ -143,6 +144,47 @@ fn follows_translation_and_stops_at_cut() {
     assert!(!subtitle_band(&[&lower,&lower,&lower,&lower,&cut,&cut,&cut,&cut]));
 }
 
+// Same twelve spatial statistics and tanh layer as tools/train-cgi.py.
+fn cgi_score(frame: &[u8]) -> f64 {
+    static MODEL: std::sync::LazyLock<Vec<f64>> = std::sync::LazyLock::new(||
+        serde_json::from_str(include_str!("cgi_weights.json")).expect("embedded CGI weights"));
+    let p = &*MODEL;
+    let mut scores = Vec::new();
+    for y in [18,66,114] {
+        for x in (16..304).step_by(48) {
+            let mut f = [0.;12];
+            for j in y..y+48 {
+                for i in x+2..x+48 {
+                    let k = j*W+i;
+                    let a = frame[k-1] as i32-frame[k-2] as i32;
+                    let b = frame[k] as i32-frame[k-1] as i32;
+                    for (n,t) in [0,1,3,7,15,31].iter().enumerate() {
+                        if b.abs()<=*t {f[n]+=1.;}
+                        if n<5 && (b-a).abs()<=*t {f[6+n]+=1.;}
+                    }
+                    if a*b>0 {f[11]+=1.;}
+                }
+            }
+            if f[2]>2185. {continue;}
+            let mut logit=p[304];
+            for j in 0..20 {
+                let mut h=p[264+j];
+                for i in 0..12 {h+=(f[i]/2208.-p[i])/p[12+i]*p[24+i*20+j];}
+                logit+=h.tanh()*p[284+j];
+            }
+            scores.push(1./(1.+(-logit).exp()));
+        }
+    }
+    if scores.len()<3 {0.} else {scores.iter().sum::<f64>()/scores.len() as f64}
+}
+
+#[test]
+fn neural_cgi_ignores_blank_frames() {
+    assert_eq!(cgi_score(&[0;AREA]),0.);
+    let ramp: Vec<u8> = (0..AREA).map(|i|(i%W%255) as u8).collect();
+    assert!((0.0..=1.0).contains(&cgi_score(&ramp)));
+}
+
 fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
     let frames: Vec<_> = data.chunks_exact(AREA).collect();
     if frames.len() < 3 {
@@ -192,7 +234,8 @@ fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
         }
         strokes>AREA/240
     }).count() >= 3;
-    let possible_cgi = gradients > 34. && edges < 1.2 && noise < 2. && !text_like && !thin_lines;
+    let cgi_score = (cgi_score(frames[1])+cgi_score(frames[frames.len()/2]))/2.;
+    let possible_cgi = cgi_score>=0.72 && !text_like && !thin_lines;
     let faces=crate::faces::detect(frames[1],W,H);
     let face_tracks = faces.iter().take(12).map(|&rect| track_face(&frames,rect)).collect();
     let unstable_pct = unstable_edges(&frames);
@@ -221,6 +264,7 @@ fn metrics(data: &[u8], sec: f64) -> Option<Reading> {
         flicker,
         text_like,
         thin_lines,
+        cgi_score,
         possible_cgi,
         model,
     })
@@ -403,7 +447,7 @@ pub async fn reusable(
             .filter_map(|f| f.metadata().ok())
             .map(|m| m.len())
             .sum::<u64>()
-            > 2_000_000_000
+            > 8_000_000_000
     {
         return None;
     }

@@ -89,6 +89,7 @@ pub struct ComponentManager {
 }
 
 impl ComponentManager {
+    pub fn engine_busy(&self) -> bool {self.active.lock().unwrap().contains_key("engine")}
     pub fn has_active(&self) -> bool {
         !self.active.lock().unwrap().is_empty()
     }
@@ -1004,8 +1005,10 @@ pub async fn install_component(app: AppHandle, id: String) -> Result<(), String>
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mgr = app.state::<ComponentManager>();
+        let _gate = mgr.removal_gate.lock().unwrap();
         let mut act = mgr.active.lock().unwrap();
-        if act.contains_key(&id) {
+        if (id=="engine" && (!act.is_empty() || app.state::<crate::jobs::Queue>().is_running()))
+            || act.contains_key("engine") || act.contains_key(&id) {
             return Err(if en {
                 "Component installation is already in progress.".into()
             } else {
@@ -1066,12 +1069,90 @@ pub async fn install_component(app: AppHandle, id: String) -> Result<(), String>
     })
 }
 
+struct EngineStage(PathBuf);
+impl Drop for EngineStage {
+    fn drop(&mut self) {let _ = fs::remove_dir_all(&self.0);}
+}
+
+fn commit_engine(stage: &Path, target: &Path) -> Result<(),String> {
+    let files=ref_files();
+    for &key in ENGINE_KEYS {
+        let path=stage.join(key.trim_start_matches("engine/"));
+        let entry=files.get(key).ok_or("Missing engine manifest")?;
+        if !complete_file(&path,entry) || !sha256_file(&path)?.eq_ignore_ascii_case(&entry.sha256) {
+            return Err(format!("Invalid engine file: {key}"));
+        }
+    }
+    fs::create_dir_all(target).map_err(|e|e.to_string())?;
+    let backup=target.with_file_name(format!("engine-backup-{}",uuid::Uuid::new_v4()));
+    fs::create_dir(&backup).map_err(|e|e.to_string())?;
+    let mut changed=Vec::new();
+    let result=(||->Result<(),String>{
+        for item in fs::read_dir(stage).map_err(|e|e.to_string())? {
+            let item=item.map_err(|e|e.to_string())?;
+            if !item.file_type().map_err(|e|e.to_string())?.is_file(){return Err("Unexpected engine directory".into());}
+            let dst=target.join(item.file_name());
+            let old=backup.join(item.file_name());
+            if dst.exists() {
+                if !dst.is_file(){return Err("Engine file conflict".into());}
+                fs::rename(&dst,&old).map_err(|e|format!("{}: {e}",dst.display()))?;
+            }
+            changed.push((dst.clone(),old));
+            fs::rename(item.path(),dst).map_err(|e|e.to_string())?;
+        }
+        Ok(())
+    })();
+    if let Err(error)=result {
+        let mut failed=false;
+        for (dst,old) in changed.iter().rev(){
+            if dst.exists() && fs::remove_file(dst).is_err(){failed=true;continue;}
+            if old.exists() && fs::rename(old,dst).is_err(){failed=true;}
+        }
+        if failed { return Err(format!("{error}; backup: {}",backup.display())); }
+        let _=fs::remove_dir(&backup);
+        return Err(error);
+    }
+    let _=fs::remove_dir_all(backup);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_managed_engine(app:AppHandle)->Result<bool,String>{
+    let paths=app.state::<PortablePaths>().inner().clone();
+    if !paths.aji_exe().is_file() {return Ok(false);}
+    let hash=sha256_file(&paths.aji_exe())?;
+    let known=paths.engine.join(".studio-engine.version");
+    let version=ENGINE_ARCHIVES[0].url.split_once("/download/v").and_then(|(_,v)|v.split('/').next())
+        .and_then(|v|semver::Version::parse(v).ok()).ok_or("Invalid engine version")?;
+    let expected=ref_files().get("engine/aji_encode.exe").ok_or("Missing manifest")?.sha256.clone();
+    if hash.eq_ignore_ascii_case(&expected) {
+        if verify_component_blocking(&paths,"engine",true).is_ok() {
+            atomic_write(&known,format!("{version} {hash}").as_bytes())?;
+        } else {return Err("Incomplete engine. Run repair.".into());}
+        return Ok(false);
+    }
+    // Never replace an unrelated external engine or an unrecognised custom build.
+    let managed=fs::read_to_string(&known).unwrap_or_default();
+    let prior=managed.split_once(' ').filter(|(_,digest)| *digest==hash)
+        .and_then(|(v,_)|semver::Version::parse(v).ok());
+    if prior.as_ref().is_some_and(|v|v>=&version){return Ok(false);}
+    if prior.is_none() && !["5e1ef8cf596e5ed8b4818d37d1c871097a5dc1a8d805e0bac9af80bfc755260f",
+        "86cbe7d3b794ef5e206bb0e31268c6e3152b2b5ce2f6ebfd92e6b738d3294a5f"].contains(&hash.as_str()){
+        return Err("Unknown engine build. Use manual repair.".into());
+    }
+    install_component(app.clone(),"engine".into()).await?;
+    atomic_write(&known,format!("{version} {}",expected.to_ascii_lowercase()).as_bytes())?;
+    Ok(true)
+}
+
 async fn do_install(app: &AppHandle, id: &str, cancel: &Arc<AtomicBool>, en: bool) -> Result<(), String> {
     let paths = app.state::<PortablePaths>().inner().clone();
     if id == "vsdrba" {
         return install_vsdrba(app, &paths, cancel, en).await;
     }
 
+    let stage_engine = paths.temp.join(format!("engine-update-{}", uuid::Uuid::new_v4()));
+    let _cleanup = EngineStage(stage_engine.clone());
     let packs = packs_index();
     let specs: Vec<(String, String, String, u64, u64, PathBuf, Option<ExtractKind>)> = match id {
         "engine" => ENGINE_ARCHIVES
@@ -1083,7 +1164,7 @@ async fn do_install(app: &AppHandle, id: &str, cancel: &Arc<AtomicBool>, en: boo
                     a.sha256.to_string(),
                     a.bytes,
                     198_000_000,
-                    paths.engine.clone(),
+                    stage_engine.clone(),
                     Some(a.kind),
                 )
             })
@@ -1253,7 +1334,10 @@ async fn do_install(app: &AppHandle, id: &str, cancel: &Arc<AtomicBool>, en: boo
         // Remove verified download archive once unpacked to save portable space
         let _ = fs::remove_file(&archive_path);
     }
-
+    if id=="engine" {
+        if cancel.load(Ordering::SeqCst) {return Err("cancelled".into());}
+        commit_engine(&stage_engine,&paths.engine)?;
+    }
     Ok(())
 }
 
@@ -2173,6 +2257,18 @@ pub async fn check_all_links(en: bool) -> Result<Vec<LinkCheckItem>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_engine_stage_preserves_old_install() {
+        let root=std::env::temp_dir().join(format!("studio-{}",uuid::Uuid::new_v4()));
+        let target=root.join("engine");
+        fs::create_dir_all(&target).unwrap();
+        let exe=target.join("aji_encode.exe");
+        fs::write(&exe,b"old").unwrap();
+        assert!(commit_engine(&root.join("missing"),&target).is_err());
+        assert_eq!(fs::read(&exe).unwrap(),b"old");
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn check_catalog_includes_all_installers() {

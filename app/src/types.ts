@@ -243,6 +243,7 @@ export interface RestoreSettings {
   noise_curve?: [number,number][];
   curve_source?: string;
   curve_size?: number;
+  reconstruct_text?: boolean;
   protect_lines?: boolean;
   deblock?: boolean;
   stabilize?: boolean;

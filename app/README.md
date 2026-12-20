@@ -52,15 +52,15 @@ npx tauri build --no-bundle
 powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
   -Variant Full `
   -Exe "$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe" `
-  -Out "..\release\v4.3.0\Full\AnimeUpscaleStudio" `
-  -Zip "..\release\v4.3.0\AnimeUpscaleStudio-v4.3.0-Full-Portable-win-x64.zip"
+  -Out "..\release\v4.4.0\Full\AnimeUpscaleStudio" `
+  -Zip "..\release\v4.4.0\AnimeUpscaleStudio-v4.4.0-Full-Portable-win-x64.zip"
 
 # Облегчённая сборка Light + ZIP
 powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
   -Variant Light `
   -Exe "$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe" `
-  -Out "..\release\v4.3.0\Light\AnimeUpscaleStudio" `
-  -Zip "..\release\v4.3.0\AnimeUpscaleStudio-v4.3.0-Light-Portable-win-x64.zip"
+  -Out "..\release\v4.4.0\Light\AnimeUpscaleStudio" `
+  -Zip "..\release\v4.4.0\AnimeUpscaleStudio-v4.4.0-Light-Portable-win-x64.zip"
 ```
 
 Для Authenticode-подписи используйте доверенный сертификат издателя из `Cert:\CurrentUser\My`. Подпишите release-бинарник один раз перед упаковкой, чтобы EXE в обоих архивах совпадали по SHA-256. Упаковщик также поддерживает `-SigningCertificateThumbprint` и `-TimestampServer` для подписи отдельной поставки.
@@ -78,3 +78,7 @@ powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check-passthrough.ps1 -ComponentsDir 'D:\Programs\AnimeUpscaleStudio'
 ```
+
+## Классификатор CGI
+
+Веса встроены в приложение. Для повторного обучения запустите `python tools/train-cgi.py` из каталога app с NumPy 2.5.5 и Pillow 12.3.0. Сеть 12 → 20 → 1 сравнивает пространственные градиенты и кривизну яркости в областях 48×48. Для обучения использовано 2000 пар процедурных рисунков с дискретным и плавным затенением. Для проверки оставлено 400 других пар. На этой синтетической выборке точность составила 95,25%. Для аниме с ручной разметкой метрика не измерена. Оценка не является калиброванной вероятностью.

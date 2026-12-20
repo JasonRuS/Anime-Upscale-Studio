@@ -260,6 +260,7 @@ fn main() {
             commands::queue_preview_clip,
             commands::get_components,
             commands::install_component,
+            components::update_managed_engine,
             commands::remove_component,
             commands::cancel_component,
             commands::verify_component,
