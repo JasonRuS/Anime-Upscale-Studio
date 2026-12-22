@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "../lib/storage";
 import {PanelDeck} from "../components/PanelDeck";
 import {Splitter} from "../components/Desk";
 import { GlassSelect } from "../components/GlassSelect";
@@ -12,6 +13,7 @@ import type { PlanTarget, Profile } from "../types";
 import { WizardDisclosure } from "../components/WizardDisclosure";
 import { RenderProbe } from "../components/RenderProbe";
 import "../styles/render-wizard.css";
+import "../styles/graphite.css";
 
 const WizardImage = lazy(() => import("../components/WizardImage").then(({ WizardImage }) => ({ default: WizardImage })));
 const PreviewSection = lazy(() => import("../components/PreviewSection").then(({ PreviewSection }) => ({ default: PreviewSection })));
@@ -53,10 +55,13 @@ const steps = [
 
 export function RenderPage() {
   const { tr } = useI18n();
-  const [mode,setMode] = useState(() => localStorage.getItem("aus.workspace") || "Smart");
-  const smart = mode === "Smart";
+  const [mode,setMode] = useState<string>(() => {
+    const saved = readPreference("aus.workspace");
+    return saved === "Studio" || saved === "Expert" ? "Studio" : "Graphite";
+  });
+  const graphite = mode === "Graphite";
   const switchMode = (next:string) => {
-    localStorage.setItem("aus.workspace",next);
+    savePreference("aus.workspace",next);
     setMode(next);
   };
   const profiles = useStudioStore((s) => s.profiles);
@@ -96,7 +101,7 @@ export function RenderPage() {
   }, [step]);
 
   const goTo = (next: number, target?: string) => {
-    if (smart) switchMode("Studio");
+    if (graphite) switchMode("Studio");
     focusStep.current = !target && step !== next;
     setJump(target ? { id: target } : undefined);
     if (!visited.has(next)) setVisited(new Set([...visited, next]));
@@ -117,21 +122,6 @@ export function RenderPage() {
       goTo(destination, id);
     }
   };
-
-  useLayoutEffect(() => {
-    const root = document.querySelector(".render-wizard");
-    if (mode !== "Expert" || !root) return;
-    const opened = new Set<HTMLDetailsElement>();
-    function expand() {
-      root?.querySelectorAll<HTMLDetailsElement>(".wizard-disclosure").forEach(d => {
-        if (!d.open && !opened.has(d)) { d.open = true; opened.add(d); }
-      });
-    }
-    expand();
-    const observer = new MutationObserver(expand);
-    observer.observe(root, { childList: true, subtree: true });
-    return () => { observer.disconnect(); opened.forEach(d => { d.open = false; }); };
-  },[mode]);
 
   const currentRenderJson = JSON.stringify(render);
   const effectiveSelected =
@@ -240,7 +230,7 @@ export function RenderPage() {
         path: target,
         render,
         profileName: activeProfObj && !activeProfObj.builtin ? activeProfObj.name : null,
-        inputs: media.map((m) => m.path),
+        inputs: media.filter(m=>!useStudioStore.getState().excluded.has(m.path)).map((m) => m.path),
       });
       flashMsg(tr("Скрипт .bat сохранён", "Batch .bat script saved"));
     } catch (e) {
@@ -252,13 +242,13 @@ export function RenderPage() {
     <div className="render-wizard" data-mode={mode}>
       <header className="wizard-header">
         <div className="workbench-bar">
-          <h1>{smart ? tr("Быстрая обработка","Quick render") : tr("Мастер рендера","Render wizard")}</h1>
+          <h1>{graphite ? tr("Монтажная","Edit room") : tr("Мастер рендера","Render wizard")}</h1>
           <div className="workbench-modes" role="group" aria-label={tr("Режим работы","Workspace mode")}>
-            {["Smart","Studio","Expert"].map(name => <button key={name} type="button" aria-pressed={name===mode}
-              onClick={() => { setJump(undefined); switchMode(name); }}>{name}</button>)}
+            {["Graphite","Studio"].map(name => <button key={name} type="button" aria-pressed={name===mode}
+              onClick={() => { setJump(undefined); switchMode(name); }}>{name==="Graphite"?"Light":name}</button>)}
           </div>
         </div>
-        {!smart && <>
+        {!graphite && <>
         <nav aria-label={tr("Шаги мастера", "Wizard steps")}>
           <ol className="wizard-steps">
             {steps.map(({ title }, index) => (
@@ -277,15 +267,18 @@ export function RenderPage() {
           </ol>
         </nav></>}
       </header>
-      <div className="render-grid">
-        <section className="render-main" aria-label={smart ? tr("Быстрая обработка","Quick render") : undefined} aria-labelledby={smart ? undefined : "wizard-step-title"}>
-          <div className="wizard-step-heading" hidden={smart}>
+      {graphite ? <div className="graphite">
+        <SourceSection graphite onReview={()=>goTo(2,"frame-review")} onAdvanced={()=>goTo(1)} />
+        {media.length>0 && <SummaryPanel graphite step={2} onEdit={goTo} onIssue={editIssue}/>}
+      </div> : <div className="render-grid">
+        <section className="render-main" aria-labelledby="wizard-step-title">
+          <div className="wizard-step-heading">
             <h2 id="wizard-step-title" ref={stepHeading} tabIndex={-1}>{tr(steps[step].title[0], steps[step].title[1])}</h2>
             <p>{tr(steps[step].hint[0], steps[step].hint[1])}</p>
           </div>
-          <div className="wizard-step-content" hidden={!smart && step !== 0}>
-            <SourceSection smart={smart} onReview={() => goTo(2, "frame-review")} />
-            <div hidden={smart}>
+          <div className="wizard-step-content" hidden={step !== 0}>
+            <SourceSection onReview={() => goTo(2, "frame-review")} />
+            <div>
             <WizardDisclosure title={tr("Профили обработки", "Processing profiles")} hint={effectiveSelected || undefined}>
         <section className="panel" aria-labelledby="render-page-h1">
           <div className="panel-head" style={{ borderBottom: "none" }}>
@@ -435,23 +428,23 @@ export function RenderPage() {
           )}
         </section>
             </WizardDisclosure>
-            <WizardJump target={!smart && step === 0 ? jump : undefined} /></div>
+            <WizardJump target={step === 0 ? jump : undefined} /></div>
           </div>
-          {visited.has(1) && <div className="wizard-step-content" hidden={smart || step !== 1}>
+          {visited.has(1) && <div className="wizard-step-content" hidden={step !== 1}>
             <Suspense fallback={<StepLoading />}><WizardImage /><WizardJump target={step === 1 ? jump : undefined} /></Suspense>
           </div>}
-          {visited.has(2) && <div className="wizard-step-content" hidden={smart || step !== 2}>
+          {visited.has(2) && <div className="wizard-step-content" hidden={step !== 2}>
             <PanelDeck name="review" labels={[tr("Пробный рендер","Trial render"),tr("Предпросмотр","Preview")]}>
             <RenderProbe busy={probeBusy} onBusyChange={setProbeBusy} />
-            <Suspense fallback={<StepLoading />}><PreviewSection active={!smart && step === 2 && !probeBusy} />
-              <WizardJump target={!smart && step === 2 ? jump : undefined} />
+            <Suspense fallback={<StepLoading />}><PreviewSection active={step === 2 && !probeBusy} />
+              <WizardJump target={step === 2 ? jump : undefined} />
             </Suspense>
             </PanelDeck>
           </div>}
         </section>
-        {(!smart || media.length > 0) && <Splitter/>}
-        {(!smart || media.length > 0) && <SummaryPanel smart={smart} step={smart ? 2 : step} onEdit={goTo} onIssue={editIssue} />}
-      </div>
+        <Splitter/>
+        <SummaryPanel step={step} onEdit={goTo} onIssue={editIssue} />
+      </div>}
     </div>
   );
 }

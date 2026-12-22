@@ -431,16 +431,6 @@ html:not([data-window-maximized="true"]) .studio-shell {
   }
 }
 
-/* ── Queue Completed Live Preview Player ── */
-.queue-live-video {
-  display: block;
-  width: 100%;
-  max-height: 520px;
-  border-radius: var(--radius-control);
-  border: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper);
-}
-
 /* ── Refracted Liquid Glass Studio Panels (directional rim light, zero nested cards) ── */
 .panel {
   background: var(--glass-panel);

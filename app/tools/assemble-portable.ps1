@@ -1,27 +1,19 @@
 <#
   Anime Upscale Studio — portable folder & ZIP assembly.
 
-  Usage:
-    powershell -ExecutionPolicy Bypass -File app\tools\assemble-portable.ps1 -Variant Full  -Exe <path> -Out <dir> [-Zip <zipPath>]
-    powershell -ExecutionPolicy Bypass -File app\tools\assemble-portable.ps1 -Variant Light -Exe <path> -Out <dir> [-Zip <zipPath>]
+  Usage: ./app/tools/assemble-portable.ps1 -Exe <path> [-Release <new folder>]
 #>
 param(
-  [ValidateSet("Full", "Light")][string]$Variant = "Full",
   [Parameter(Mandatory = $true)][string]$Exe,
-  [Parameter(Mandatory = $true)][string]$Out,
-  [string]$Zip = "",
-  [string]$Downloads = "",
+  [string]$Release = "",
   [string]$Distribution = "",
-  [string]$Work = [IO.Path]::GetTempPath(),
   [string]$PreviewRuntime = "",
   [string]$SigningCertificateThumbprint = "",
   [string]$TimestampServer = ""
 )
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = "Stop"
-if (!$Downloads) { $Downloads = Join-Path $PSScriptRoot "..\..\_downloads" }
 if (!$Distribution) { $Distribution = Join-Path $PSScriptRoot "..\..\distribution" }
-$Downloads = (Resolve-Path $Downloads).Path
 $Distribution = (Resolve-Path $Distribution).Path
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $Version = (Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\package.json") -Raw | ConvertFrom-Json).version
@@ -29,47 +21,24 @@ $BinaryVersion = (Get-Item -LiteralPath $Exe).VersionInfo.ProductVersion
 if ($BinaryVersion -notin @($Version, "$Version.0")) {
   throw "Expected Anime Upscale Studio $Version, found '$BinaryVersion' in $Exe"
 }
-$FinalOut = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
-$FinalZip = if ($Zip) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Zip) } else { "" }
-$OutputParent = Split-Path -Parent $FinalOut
+if (!$Release) { $Release = Join-Path $PSScriptRoot "../../release/v$Version" }
+$Release = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Release)
+if (Test-Path -LiteralPath $Release) { throw "Specify a new release folder: $Release" }
+$FinalOut = Join-Path $Release "AnimeUpscaleStudio"
+$FinalZip = Join-Path $Release "AnimeUpscaleStudio-v$Version.zip"
+$OutputParent = Split-Path -Parent $Release
 $FolderName = Split-Path -Leaf $FinalOut
-if (!$OutputParent -or !$FolderName -or (Test-Path -LiteralPath $FinalOut)) {
-  throw "Specify a new output directory: $FinalOut"
-}
-if ($FinalZip -and (([IO.Path]::GetExtension($FinalZip) -ne ".zip") -or (Test-Path -LiteralPath $FinalZip))) {
-  throw "Specify a new .zip file: $FinalZip"
-}
-if ($FinalZip -and $FinalZip.StartsWith($FinalOut + "\", [StringComparison]::OrdinalIgnoreCase)) {
-  throw "The ZIP must be outside the package directory."
-}
 if ($TimestampServer -and !$SigningCertificateThumbprint) { throw "Timestamping requires a signing certificate." }
-
-$archives = @{}
-$inputs = Get-Content -LiteralPath (Join-Path $PSScriptRoot "portable-inputs.json") -Raw | ConvertFrom-Json
-foreach ($inputArchive in $inputs) {
-  $archives.Add($inputArchive.asset, $inputArchive.sha256)
-}
 
 $BuildId = [Guid]::NewGuid().ToString("N")
 $PackageStage = Join-Path $OutputParent ".aus-package-$BuildId"
 $Out = Join-Path $PackageStage $FolderName
-$Work = Join-Path ($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Work)) ".aus-extract-$BuildId"
-$Zip = if ($FinalZip) { Join-Path (Split-Path -Parent $FinalZip) ".aus-package-$BuildId.zip" } else { "" }
-
-function Extract-ArchiveSafe($archive, $dest, [string[]]$members) {
-  $asset = Split-Path -Leaf $archive
-  if (!$archives.Contains($asset) -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $archives[$asset]) {
-    throw "Archive failed SHA-256 verification: $asset"
-  }
-  New-Item -ItemType Directory -Force $dest | Out-Null
-  if ($members) { tar.exe -xf $archive -C $dest @members } else { tar.exe -xf $archive -C $dest }
-  if ($LASTEXITCODE -ne 0) { throw "extract failed: $archive" }
-}
+$Zip = Join-Path $PackageStage (Split-Path -Leaf $FinalZip)
 
 function Remove-StagingDirectory($path) {
   if (Test-Path -LiteralPath $path) {
     $resolved = (Resolve-Path -LiteralPath $path).Path
-    if ($resolved -ne $path -or (Split-Path -Leaf $resolved) -notin @(".aus-package-$BuildId", ".aus-extract-$BuildId")) {
+    if ($resolved -ne $path -or (Split-Path -Leaf $resolved) -ne ".aus-package-$BuildId") {
       throw "Invalid staging directory: $resolved"
     }
     if ((Get-Item -LiteralPath $resolved).Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -85,9 +54,6 @@ function Remove-StagingDirectory($path) {
 try {
 $data = Join-Path $Out "data"
 $engine = Join-Path $data "components\engine"
-$models = Join-Path $data "models"
-$rife = Join-Path $models "rife"
-$runtime = Join-Path $data "runtime"
 
 foreach ($d in @(
   "components\engine",
@@ -133,35 +99,6 @@ if ($PreviewRuntime) {
   }
 }
 
-if ($Variant -eq "Full") {
-  Extract-ArchiveSafe (Join-Path $Downloads "mpv-v0.42.0-x86_64-w64-mingw32-full.zip") (Join-Path $data "components/mpv") @("mpv.exe", "LICENSE.GPL")
-  Extract-ArchiveSafe (Join-Path $Downloads "aji-0.35.1-windows-x64.zip") "$Work\aji"
-  foreach ($n in "aji_encode.exe", "aji.dll", "aji_cuda.dll", "aji_dml.dll", "aji_trt.dll", "aji_vk.dll") {
-    Copy-Item "$Work\aji\$n" $engine -Force
-  }
-  Extract-ArchiveSafe (Join-Path $Downloads "aji-0.35.1-trtrtx-backend-windows-x64.zip") "$Work\ajirtx"
-  Get-ChildItem "$Work\ajirtx" -Recurse -Filter "aji_trtrtx.dll" | Select-Object -First 1 | Copy-Item -Destination $engine -Force
-
-  Extract-ArchiveSafe (Join-Path $Downloads "dml-runtime-windows-x64.7z") $engine
-  if (Test-Path "$engine\DirectML_LICENSE.txt") { Copy-Item "$engine\DirectML_LICENSE.txt" $lic -Force }
-
-  Extract-ArchiveSafe (Join-Path $Downloads "ffmpeg-9.1-full_build-shared.7z") "$Work\ff"
-  $ffbin = "$Work\ff\ffmpeg-9.1-full_build-shared\bin"
-  Get-ChildItem $ffbin -Filter *.dll | Copy-Item -Destination $engine -Force
-  Copy-Item "$ffbin\ffmpeg.exe", "$ffbin\ffprobe.exe" $engine -Force
-  Copy-Item "$Work\ff\ffmpeg-9.1-full_build-shared\LICENSE" (Join-Path $lic "ffmpeg_LICENSE.txt") -Force
-
-  Extract-ArchiveSafe (Join-Path $Downloads "videojanai-2.14.3-windows-x64.zip") "$Work\vj"
-  Get-ChildItem "$Work\vj" -Recurse -Include *.onnx | Where-Object { $_.DirectoryName -like "*onnx" } | Copy-Item -Destination $models -Force
-  Get-ChildItem "$Work\vj" -Recurse -Filter "vs_temporalfix_LICENSE.txt" | Select-Object -First 1 | Copy-Item -Destination $lic -Force
-  Get-ChildItem "$Work\vj" -Recurse -Filter "THIRD_PARTY_NOTICES.txt" | Select-Object -First 1 | Copy-Item -Destination $lic -Force
-
-  Extract-ArchiveSafe (Join-Path $Downloads "rife-fp16-2.7z") $rife @("rife_v4.26.onnx", "rife_v4.26_heavy.onnx", "rife_v4.22_lite.onnx")
-
-  # UltraCompact, SuperUltraCompact and Real-ESRGAN are installed on demand.
-  # Optional TensorRT runtime and builder packages are available from Components.
-}
-
 # Windows PowerShell 5 ignores -Include in combination with -LiteralPath.
 $privateFiles = Get-ChildItem -LiteralPath $data -Recurse -Force -File | Where-Object {
   $_.Extension -in @('.engine','.rtxengine','.jitcache','.cache','.log') -or
@@ -176,24 +113,15 @@ $checksums = Get-ChildItem -LiteralPath $Out -Recurse -File | Sort-Object FullNa
 }
 $checksums | Set-Content -LiteralPath (Join-Path $Out "SHA256SUMS.txt") -Encoding UTF8
 
-if ($Zip -ne "") {
-  $zipDir = Split-Path $Zip -Parent
-  if ($zipDir) { New-Item -ItemType Directory -Force $zipDir | Out-Null }
-  # Use bsdtar (-a -cf) for fast streaming ZIP compression capable of multi-GB archives
-  tar.exe -a -cf $Zip -C $PackageStage $FolderName
-  if ($LASTEXITCODE -ne 0) { throw "ZIP creation failed: $Zip" }
-}
-
-$stats = Get-ChildItem -LiteralPath $Out -Recurse -File | Measure-Object Length -Sum
-[IO.Directory]::Move($Out, $FinalOut)
-Write-Host ("Assembled {0} at {1}: {2} files, {3:N1} MB" -f $Variant, $FinalOut, $stats.Count, ($stats.Sum / 1MB))
-if ($FinalZip) {
-  [IO.File]::Move($Zip, $FinalZip)
-  $file = Get-Item -LiteralPath $FinalZip
-  Write-Host ("ZIP {0}: {1:N1} MB ({2} bytes)" -f $file.FullName, ($file.Length / 1MB), $file.Length)
-}
+tar.exe -a -cf $Zip -C $PackageStage $FolderName
+if ($LASTEXITCODE -ne 0) { throw "ZIP creation failed: $Zip" }
+$update = Join-Path $PackageStage "AnimeUpscaleStudio-v$Version.exe"
+Copy-Item -LiteralPath $PackagedExe -Destination $update
+@($Zip, $update) | ForEach-Object {
+  "$((Get-FileHash -LiteralPath $_).Hash)  $(Split-Path -Leaf $_)"
+} | Set-Content -LiteralPath (Join-Path $PackageStage "SHA256SUMS.txt") -Encoding ASCII
+[IO.Directory]::Move($PackageStage, $Release)
+Write-Host "Assembled Anime Upscale Studio $Version in $Release"
 } finally {
   Remove-StagingDirectory $PackageStage
-  Remove-StagingDirectory $Work
-  if ($Zip -and (Test-Path -LiteralPath $Zip)) { Remove-Item -LiteralPath $Zip -Force }
 }

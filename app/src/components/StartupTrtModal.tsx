@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { coverNativePreview } from "../lib/nativePreviewCover";
 import "../styles/components-setup.css";
@@ -16,26 +16,15 @@ export function StartupTrtModal() {
   const settings = useStudioStore((s) => s.settings);
   const updateAppSettings = useStudioStore((s) => s.updateAppSettings);
   const refreshHardware = useStudioStore((s) => s.refreshHardware);
-  const booting = useStudioStore((s) => s.booting);
-  const bootError = useStudioStore((s) => s.bootError);
   const running = useStudioStore((s) => s.queue.running);
   const dialog = useRef<HTMLDialogElement>(null);
   const statusPanel = useRef<HTMLDivElement>(null);
-  const checkedAtStartup = useRef(false);
   const initialized = useRef(false);
   const cancelled = useRef(false);
   const [includeCore, setIncludeCore] = useState(true);
   const missingCore = components.filter((c) => c.category === "core" && c.state !== "installed");
   const coreBytes = missingCore.reduce((sum, c) => sum + c.download_bytes, 0);
 
-  // Light ships without the engine and models. Full normally has no setup step.
-  useEffect(() => {
-    if (booting || !components.length || checkedAtStartup.current) return;
-    checkedAtStartup.current = true;
-    if (isTauriEnv() && !bootError && !running && missingCore.length && !settings.trt_prompt_dismissed) {
-      setOpen(true);
-    }
-  }, [booting, bootError, components.length, missingCore.length, running, setOpen, settings.trt_prompt_dismissed]);
 
   const gpu = hardware.gpus.find((g) => g.id === settings.device || String(g.index) === settings.device)
     ?? hardware.gpus.find((g) => g.vendor === "nvidia" && g.trt_builder_pack)
@@ -95,6 +84,11 @@ export function StartupTrtModal() {
     try {
       await persistDismissIfNeeded();
       setOpen(false);
+      const state=useStudioStore.getState();
+      if(state.pendingInputs.length && state.components.some(c=>c.id==="ffmpeg" && c.state==="installed")){
+        state.setTab("render");
+        void state.probePaths(state.pendingInputs,state.media.length>0);
+      }
     } catch (error) {
       setErrMsg(String(error));
     }
@@ -229,8 +223,8 @@ export function StartupTrtModal() {
       <div className="panel-body modal-scroll">
         <p id="setup-guidance">
           {needsCore
-            ? tr("Для обработки видео установите базовые пакеты. Без интернета можно открыть настройки или воспользоваться сборкой Full.",
-                "Install the core packs to process video. Offline, you can explore settings or use the Full edition.")
+            ? tr("Для обработки видео установите базовые пакеты через интернет. После установки можно работать без подключения.",
+                "Connect to the internet to install the core packs. Once installed, you can process videos offline.")
             : selectedRuntime
               ? tr("Проверьте пакеты для выбранного режима ускорения. Для работы без загрузки выберите «Авто» в настройках GPU.",
                   "Review the packs for your selected backend. To work offline, choose Auto in GPU settings.")

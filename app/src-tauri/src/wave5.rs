@@ -3,9 +3,7 @@
 //! - `#49` VFR (`Variable Frame Rate`) Timecodes v2 Exporter & Passthrough Helpers
 //! - `#51` Perceptual `VMAF` + Banding Index `CAMBI` Analyzer
 //! - `#52` Standalone External `2–4` Video Sync Comparator (`SSIM / PSNR` + Blind A/B)
-//! - `#53` Smart Chapter Generator (`blackdetect` + `90s` OP/ED pairing) & `FFMETADATA1` Writer
 //! - `#54` TensorRT `.engine` Cache Manager & Pre-Warm Builder (`aji_encode --build-only`)
-//! - `#58` Fake Lossless (`Fake FLAC`) Spectral Cutoff Detector & Audio Spectrogram Exporter
 //! - `#59` 1-Click External `mpv` `10-bit / HDR` Interactive Split Comparison Launcher
 
 use crate::hw::Hardware;
@@ -440,12 +438,7 @@ pub fn compute_vmaf_cambi(paths: &PortablePaths, job: &Job, en: bool) -> Result<
         .map(|v| (v.width, v.height))
         .unwrap_or((ow, oh));
     let crop_opt = crate::engine::effective_crop_rect(&job.settings, raw_sw, raw_sh);
-    let trim_off = if job.settings.trim_enabled && job.settings.multi_trim_ranges.is_empty() {
-        job.settings.trim_start_sec.max(0.0)
-    } else {
-        0.0
-    };
-
+    let fps = crate::engine::metric_fps(&job.media);
     let work_dir = paths
         .effective_temp("")
         .join(format!("vmaf_{}", uuid::Uuid::new_v4()));
@@ -460,7 +453,7 @@ pub fn compute_vmaf_cambi(paths: &PortablePaths, job: &Job, en: bool) -> Result<
     for i in 0..sample_count {
         let ratio = (i as f64 + 0.5) / sample_count as f64;
         let t_out = (dur_s * ratio).clamp(0.0, (dur_s - 0.8).max(0.0));
-        let t_src = t_out + trim_off;
+        let Some((t_src, window)) = crate::engine::metric_window(job, t_out) else { continue; };
         let log_name = format!("seg_{i}.json");
         let log_file = work_dir.join(&log_name);
         let _ = fs::remove_file(&log_file);
@@ -471,7 +464,7 @@ pub fn compute_vmaf_cambi(paths: &PortablePaths, job: &Job, en: bool) -> Result<
         }
         ref_vf.push(format!("scale={ow}:{oh}:flags=lanczos,format=yuv420p,setpts=PTS-STARTPTS"));
         let lavfi = format!(
-            "[0:v]format=yuv420p,setpts=PTS-STARTPTS[dist];[1:v]{}[ref];[dist][ref]libvmaf=n_threads=4:feature=name=cambi:log_fmt=json:log_path={log_name}",
+            "[0:v]format=yuv420p,setpts=PTS-STARTPTS,fps={fps}[dist];[1:v]{},fps={fps}[ref];[dist][ref]libvmaf=n_threads=4:feature=name=cambi:log_fmt=json:log_path={log_name}",
             ref_vf.join(",")
         );
 
@@ -484,13 +477,13 @@ pub fn compute_vmaf_cambi(paths: &PortablePaths, job: &Job, en: bool) -> Result<
                 "-ss",
                 &format!("{t_out:.3}"),
                 "-t",
-                "0.6",
+                &format!("{window:.6}"),
                 "-i",
                 &out_path.to_string_lossy(),
                 "-ss",
                 &format!("{t_src:.3}"),
                 "-t",
-                "0.6",
+                &format!("{window:.6}"),
                 "-i",
                 &src_path.to_string_lossy(),
                 "-frames:v",
@@ -506,23 +499,12 @@ pub fn compute_vmaf_cambi(paths: &PortablePaths, job: &Job, en: bool) -> Result<
         if status.is_ok_and(|s| s.success()) && log_file.is_file() {
             if let Ok(raw) = fs::read_to_string(&log_file) {
                 if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                    let vm = val
-                        .pointer("/pooled_metrics/vmaf/mean")
-                        .and_then(|x| x.as_f64())
-                        .unwrap_or(0.0);
-                    let vmin = val
-                        .pointer("/pooled_metrics/vmaf/min")
-                        .and_then(|x| x.as_f64())
-                        .unwrap_or(vm);
-                    let cm = val
-                        .pointer("/pooled_metrics/cambi/mean")
-                        .and_then(|x| x.as_f64())
-                        .unwrap_or(0.0);
-                    let cmax = val
-                        .pointer("/pooled_metrics/cambi/max")
-                        .and_then(|x| x.as_f64())
-                        .unwrap_or(cm);
-                    if vm > 1.0 {
+                    let metric = |key| val.pointer(key).and_then(|x| x.as_f64()).filter(|x| x.is_finite());
+                    let (Some(vm), Some(vmin), Some(cm), Some(cmax)) = (
+                        metric("/pooled_metrics/vmaf/mean"), metric("/pooled_metrics/vmaf/min"),
+                        metric("/pooled_metrics/cambi/mean"), metric("/pooled_metrics/cambi/max")
+                    ) else { continue; };
+                    if (0.0..=100.0).contains(&vm) {
                         seg_vmafs.push((vm * 100.0).round() / 100.0);
                         seg_cambis.push((cm * 100.0).round() / 100.0);
                         min_vmaf = min_vmaf.min(vmin);
@@ -890,6 +872,7 @@ pub fn prewarm_trt_engines(
     resolutions: &[String],
     model_ids: &[String],
     en: bool,
+    cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<PrewarmResult, String> {
     let ffmpeg = paths.ffmpeg_exe();
     let ffprobe = paths.ffprobe_exe();
@@ -929,7 +912,9 @@ pub fn prewarm_trt_engines(
     let total = pairs.len();
     let mut built_count = 0usize;
 
+    let _scratch = crate::render_probe::Scratch(work_dir.clone());
     for (idx, (w, h, model_id)) in pairs.iter().enumerate() {
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) { return Err("cancelled".into()); }
         let _ = app.emit(
             "prewarm-progress",
             serde_json::json!({
@@ -978,14 +963,12 @@ pub fn prewarm_trt_engines(
         }
         let conf_path = work_dir.join(format!("warm_{idx}.conf"));
         let dummy_out = work_dir.join(format!("out_{idx}.mkv"));
-        let _ = fs::write(&conf_path, crate::engine::conf_ini(&r, &warm_app, &media, &plan.backend));
+        let _ = fs::write(&conf_path, crate::engine::conf_ini(&r, &warm_app, &media, &plan.backend, plan.native_fp8));
         let mut inv = crate::engine::aji_args(&r, &warm_app, &media, &plan, paths, &dummy_in, &dummy_out, &conf_path, true);
         inv.args.push("--build-only".into());
         crate::components::require_runtime(&aji, en)?;
-        if let Ok(st) = proc::std_command(&aji).args(&inv.args).status() {
-            if st.success() {
-                built_count += 1;
-            }
+        if proc::cancellable_status(proc::std_command(&aji).args(&inv.args), cancel)?.success() {
+            built_count += 1;
         }
     }
 

@@ -278,7 +278,7 @@ pub struct RenderSettings {
     pub final_size: FinalSize,
     pub rife: RifeSettings,
     pub temporal: TemporalSettings,
-    /// Reuse the neural upscale of unchanged consecutive anime drawings (aji v0.32.0).
+    /// Reuse the neural upscale of unchanged consecutive anime drawings.
     pub reuse_held_frames: bool,
     /// "fast" uses defaults, "careful" tightens both difference thresholds.
     pub held_frame_profile: String,
@@ -453,7 +453,7 @@ impl Default for AppSettings {
             native_fp8: false,
             trt_prompt_dismissed: false,
             reduced_motion: "system".into(),
-            appearance: "wine".into(),
+            appearance: "graphite".into(),
             render: RenderSettings::default(),
             recursive_scan: false,
             keep_logs_days: 30,

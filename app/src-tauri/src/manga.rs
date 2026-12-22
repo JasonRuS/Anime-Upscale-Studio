@@ -249,7 +249,7 @@ pub async fn run_cbz_volume<F>(
     app_cfg: &AppSettings,
     cbz_input: &Path,
     out_partial: &Path,
-    app_opt: Option<&AppHandle>,
+    app_opt: Option<(&AppHandle, &str)>,
     cancelled: &Arc<AtomicBool>,
     mut on_page: F,
 ) -> Result<(), String>

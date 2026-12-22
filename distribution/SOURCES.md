@@ -4,7 +4,7 @@
 
 ## 1. Таблица официальных архивов и контрольных сумм SHA-256
 
-Real-ESRGAN Anime 6B ×4 и архив AnimeJaNai HD V3 ModelsOnly доступны по запросу в разделе «Компоненты» обеих версий. Они исключены из состава Full.
+Real-ESRGAN Anime 6B ×4 и архив AnimeJaNai HD V3 ModelsOnly доступны по запросу в разделе «Компоненты» и устанавливаются отдельно.
 
 | Компонент | Версия | Официальный URL загрузки | SHA-256 |
 |---|---|---|---|
@@ -38,6 +38,6 @@ Real-ESRGAN Anime 6B ×4 и архив AnimeJaNai HD V3 ModelsOnly доступ�
   - Onest Variable (`OFL-1.1`): `https://github.com/nickshanks/Onest` / `@fontsource-variable/onest`
   - JetBrains Mono Variable (`OFL-1.1`): `https://github.com/JetBrains/JetBrainsMono` / `@fontsource-variable/jetbrains-mono`
 
-Full includes mpv.exe and LICENSE.GPL from the official Windows release. Source and build files are available at https://github.com/mpv-player/mpv/tree/v0.42.0 and https://github.com/mpv-player/mpv/releases/tag/v0.42.0.
+The optional mpv player is installed separately. Source and build files are available at https://github.com/mpv-player/mpv/tree/v0.42.0 and https://github.com/mpv-player/mpv/releases/tag/v0.42.0.
 
 The embedded LBP classifier is from https://github.com/nagadomi/lbpcascade_animeface (MIT, see LICENSES/animeface-MIT.txt). SHA-256 of the original XML 9376d30ac38db6bda2a68b88b3b76bbd7e6aa33af47f7f5c76bc88ca75f1ce30.

@@ -277,3 +277,19 @@ mod tests {
         let _ = child.wait();
     }
 }
+
+/// Reap a blocking GPU utility before its caller drops the scratch directory.
+pub fn cancellable_status(cmd: &mut std::process::Command, stop: &std::sync::atomic::AtomicBool) -> Result<std::process::ExitStatus, String> {
+    use std::sync::atomic::Ordering;
+    if stop.load(Ordering::SeqCst) { return Err("cancelled".into()); }
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            child.wait().map_err(|e| e.to_string())?;
+            return Err("cancelled".into());
+        }
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? { return Ok(status); }
+        std::thread::sleep(std::time::Duration::from_millis(75));
+    }
+}

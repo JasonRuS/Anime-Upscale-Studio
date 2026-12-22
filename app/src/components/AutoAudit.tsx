@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "../lib/storage";
 import {useEffect,useRef,useState} from "react";
 import {create} from "zustand";
 import {invoke} from "@tauri-apps/api/core";
@@ -25,7 +26,7 @@ export async function inspectJob(j:Job){
 }
 export function AuditSchedule(){
  const {tr}=useI18n();
- const [enabled,setEnabled]=useState(()=>localStorage.getItem("desk.qc")==="true");
+ const [enabled,setEnabled]=useState(()=>readPreference("desk.qc")==="true");
  const {active,error,reports}=store();
  const queue=useStudioStore(s=>s.queue);
  const pending=useRef(new Set<string>());
@@ -47,7 +48,7 @@ export function AuditSchedule(){
  const last=queue.jobs.find(j=>j.id===active);
  const report=reports.size>0;
  return <>
-  <label className="check-row"><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);localStorage.setItem("desk.qc",String(e.target.checked))}}/>{tr("Проверять новые видео после завершения очереди","Audit new videos after the queue finishes")}</label>
+  <label className="check-row"><input type="checkbox" checked={enabled} onChange={e=>{setEnabled(e.target.checked);savePreference("desk.qc",String(e.target.checked))}}/>{tr("Проверять новые видео после завершения очереди","Audit new videos after the queue finishes")}</label>
   {last?<p>{tr("Проверка","Checking")} · {last.file_name} <button className="btn btn-ghost btn-sm" onClick={()=>void invoke("cancel_audit")}>{tr("Отмена","Cancel")}</button></p>:report&&<p>{tr("Проверено за сеанс","Checked this session")} · {reports.size} · {tr("Отчёты в сравнении готовых видео","Reports in completed video comparison")}</p>}
   {error&&<p role="status">{error}</p>}
  </>

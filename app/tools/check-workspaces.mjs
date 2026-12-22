@@ -21,6 +21,7 @@ try {
  await page.setViewport({width:1280,height:800});
  await page.goto(url,{waitUntil:"networkidle0"});
  if(await page.$("dialog[open]")) {await shot("setup");await page.keyboard.press("Escape");await sleep(450)}
+ await click(".workbench-modes button:nth-child(2)");
  await shot("empty");
  for (const width of [375, 980, 1280]) {
    await page.setViewport({width,height:800});
@@ -52,7 +53,7 @@ try {
    store.setState(s=>({components:s.components.filter(c=>c.id!=="qa-core")}));
  });
  await click(".source-actions .btn-primary");
- await page.waitForSelector(".smart-choice");
+ await page.waitForSelector(".source-screen .desk-lab");
  await sleep(600);
  await click(".desk-toggle");
  await page.waitForSelector('.desk-toggle[aria-expanded="false"]');
@@ -71,29 +72,30 @@ try {
     await shot("dpi-"+scale);
  }
  await page.setViewport({width:1280,height:800,deviceScaleFactor:1});
- await shot("smart-ru");
- await click(".smart-source .desk-lab summary");
- await click(".smart-source .lab-tools summary");
- await click(".smart-source .lab-tools .desk-row button:nth-child(2)");
- assert.equal(await page.$eval(".smart-source .tune-row input",e=>e.value),"1.3");
+ await shot("studio-ru");
+ await click(".source-screen .desk-lab summary");
+ await click(".source-screen .lab-tools summary");
+ await click(".source-screen .lab-tools .desk-row button:nth-child(2)");
+ assert.equal(await page.$eval(".source-screen .tune-row input",e=>e.value),"1.3");
  await shot("remaster");
- await click(".smart-source .lab-tools .desk-row button:last-child");
- await click(".smart-source .lab-tools summary");
- await click(".smart-source .desk-lab .desk-row button");
+ await click(".source-screen .lab-tools .desk-row button:last-child");
+ await click(".source-screen .lab-tools summary");
+ await click(".source-screen .desk-lab .desk-row button");
  assert(await page.evaluate(()=>JSON.parse(localStorage.getItem("desk.projects"))[0].paths.length>0));
  await shot("lab-ru");
- await click(".smart-source .desk-lab summary");
+ await click(".source-screen .desk-lab summary");
  await click(".desk-activity button");
  await shot("notifications-ru");
  await click(".desk-activity button");
  await page.evaluate(()=>{document.documentElement.dataset.light="true";document.documentElement.dataset.side="left"});
- await shot("smart-light");
- assert(await page.evaluate(()=>document.querySelector(".wizard-footer").getBoundingClientRect().right<=document.querySelector(".render-main").getBoundingClientRect().left));
+ await shot("studio-light");
+
  assert(await page.evaluate(()=>document.querySelector(".summary-aside").getBoundingClientRect().x < document.querySelector(".render-main").getBoundingClientRect().x));
  await page.evaluate(()=>{document.documentElement.dataset.light="false";document.documentElement.dataset.side="right"; document.querySelector(".workspace").scrollTop=0});
  await page.setViewport({width:1280,height:720});
- await shot("smart-720-ru");
- await click(".smart-frame");
+ await click(".workbench-modes button:first-child");
+ await shot("light-720-ru");
+ await click(".g-tools button:last-child");
  await page.waitForSelector("#frame-review .preview-stage",{visible:true});
  await shot("comparison-720-ru");
  const bounds=await page.evaluate(()=>{
@@ -102,16 +104,14 @@ try {
      bottom:rect("#frame-review .preview-stage").bottom,footer:rect(".wizard-footer").top};
  });
  assert(bounds.top>=bounds.header-1 && bounds.bottom<=bounds.footer+1,JSON.stringify(bounds));
- await click(".workbench-modes button:first-child");
+ await click(".workbench-modes button:nth-child(2)");
  await page.setViewport({width:1280,height:800});
- await click(".smart-choice:first-of-type");
- await page.waitForSelector('.smart-choice:first-of-type[aria-pressed=true]');
+ await click(".wizard-steps li:first-child button");
+ await click(".source-screen .field-head .mono-path + .seg-row button");
  await click(".advice-review .btn-secondary");
- await page.waitForSelector(".smart-source > .btn-secondary",{timeout:3000});
- await click(".smart-source > .btn-secondary");
- await click(".workbench-modes button:nth-child(3)");
+ await click(".workbench-modes button:last-child");
  await click(".wizard-steps li:nth-child(2) button");
- await shot("expert");
+ await shot("studio-image");
  await click('[data-deck="image"] summary');
  await click('[data-deck="image"] [draggable]:first-child button:last-child');
  assert.equal(await page.$eval(".wizard-image-columns section",el=>el.getAttribute("aria-labelledby")),"wizard-motion-title");
@@ -149,8 +149,8 @@ try {
  }
  await page.setViewport({width:1280,height:800});
  await click(".workbench-modes button:first-child");
- assert(await page.$('.smart-choice:first-of-type[aria-pressed=true]'));
- for(const width of [960,640,375]) {await page.setViewport({width,height:720});await shot("smart-"+width)}
+ await page.waitForSelector(".g-grid");
+ for(const width of [960,640,375]) {await page.setViewport({width,height:720});await shot("light-mode-"+width)}
  await page.setViewport({width:1440,height:900});
  await click(".wizard-footer-actions .btn-secondary");
  for(const tab of ["queue","settings","components","render"]) {
@@ -233,7 +233,7 @@ try {
  await page.waitForSelector(".project-cover",{visible:true,timeout:4000});
  await shot("projects-ru");
  await click(".project-cover");
- await page.waitForSelector(".smart-choice",{visible:true,timeout:4000});
+ await page.waitForSelector(".g-grid",{visible:true,timeout:4000});
  assert(await page.evaluate(async()=>{
    const {useStudioStore:store}=await import(performance.getEntriesByType("resource").find(r=>r.name.includes("/stores/studioStore.ts")).name);
    const p=JSON.parse(localStorage.getItem("desk.projects"))[0];

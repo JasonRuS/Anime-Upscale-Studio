@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "../lib/storage";
 import {Children,Fragment,useState,type ReactNode} from "react";
 import {useI18n} from "../i18n";
 
@@ -7,14 +8,14 @@ export function PanelDeck({name,labels,children,columns=false}:{name:string;labe
  const key="desk.panels."+name;
  const [order,setOrder]=useState<number[]>(()=>{
    try{
-    const ids=JSON.parse(localStorage.getItem(key)||"[]");
+    const ids=JSON.parse(readPreference(key)||"[]");
     if(Array.isArray(ids)&&ids.length===labels.length&&labels.every((_,i)=>ids.includes(i)))return ids;
    }catch{}
    return labels.map((_,i)=>i);
  });
  const [drag,setDrag]=useState<number|null>(null);
  const visible=order.filter(i=>slots[i]?.v!=null);
- function commit(ids:number[]){setOrder(ids);localStorage.setItem(key,JSON.stringify(ids))}
+ function commit(ids:number[]){setOrder(ids);savePreference(key,JSON.stringify(ids))}
  function move(id:number,to:number){
   const at=order.indexOf(id),end=order.indexOf(to);
   if(at<0||end<0||at===end)return;

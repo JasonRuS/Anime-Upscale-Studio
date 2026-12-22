@@ -153,11 +153,6 @@
 .project-cover:active {opacity:.85}
 :is(.project-cover,.desk-settings summary,.desk-lab summary,.desk-activity button,.clip-tools select):focus-visible {outline:2px solid var(--color-accent);outline-offset:2px}
 :root[data-light=true] .studio-shell .caption-cluster {background:var(--color-paper-3);border-color:var(--color-rule)}
-@media(min-width:1200px){
-  :root[data-side=left] .render-wizard[data-mode=Smart] .render-grid:has(.summary-aside)>.render-main {grid-area:1/2/3/3}
-  :root[data-side=left] .render-wizard[data-mode=Smart] .render-grid .summary-aside {grid-area:2/1}
-  :root[data-side=left] .render-wizard[data-mode=Smart] .render-grid .wizard-footer {grid-area:1/1}
-}
 
 @media(max-width:440px){
   .studio-shell .topbar .topbar-brand {display:none}

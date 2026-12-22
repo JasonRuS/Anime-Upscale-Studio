@@ -60,11 +60,11 @@ pub fn mastering_color_vf(m: &MasteringSettings, temp_dir: &Path) -> Result<Opti
             std::fs::create_dir_all(temp_dir).map_err(|e| e.to_string())?;
             let mut hasher = Sha256::new();
             hasher.update(raw.as_bytes());
-            hasher.update(head.len().to_le_bytes());
+            hasher.update(head.as_bytes());
             let hex_id = hex::encode(hasher.finalize());
             let staged = temp_dir.join(format!("lut_{}.cube", &hex_id[..12]));
             if !staged.is_file() {
-                std::fs::copy(src, &staged).map_err(|e| e.to_string())?;
+                crate::portable::atomic_write(&staged, head.as_bytes()).map_err(|e| e.to_string())?;
             }
             let escaped = escape_ffmpeg_filter_path(&staged);
             Ok(Some(format!("lut3d=file='{escaped}':interp=tetrahedral")))

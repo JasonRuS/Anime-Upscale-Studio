@@ -1,7 +1,7 @@
 //! Builds what aji_encode is run with: the per-job conf (INI), the argument
 //! list and the --vquality string, and checks a job before it starts.
 //!
-//! Engine facts (animejanai-inference v0.32.0, read from source):
+//! Engine facts (animejanai-inference):
 //! - --vquality is split on whitespace with no quote support, so values must
 //!   not contain spaces; `-b:v` becomes key `b`; aji adds the profile itself.
 //! - 4:4:4 needs a software encoder and is refused on DirectML and Vulkan.
@@ -97,7 +97,7 @@ pub fn effective_trim_segments(r: &RenderSettings, full_dur_s: f64) -> Vec<(f64,
     } else {
         cap
     };
-    if e0 > s0 + 0.1 {
+    if (s0 > 0.0 || r.trim_end_sec > 0.0 || r.multi_trim_ranges.is_empty()) && e0 > s0 + 0.1 {
         raw.push((s0, e0));
     }
     for z in &r.multi_trim_ranges {
@@ -588,6 +588,7 @@ fn build_plan(
                     "Fallback unavailable. Select Auto or install TensorRT-RTX or TensorRT with the matching Builder."));
                 None
             }
+            "disabled" => None,
             _ if rtx => Some(("tensorrt-rtx", "TensorRT-RTX")),
             _ if trt => Some(("tensorrt", "TensorRT")),
             _ => None,
@@ -889,18 +890,7 @@ fn build_plan(
 
     // Native kernels, FP8 precision (RTX 40 / RTX 50 SM >= 8.9), & Held-Frame Reuse transparency
     let native_kernels = backend == "cuda" || ((app.backend == "cuda" || app.native_kernels) && backend != "directml");
-    let fp8_hw_ok = hw
-        .gpus
-        .iter()
-        .filter(|g| g.vendor == "nvidia")
-        .any(|g| {
-            let matches_dev = device_arg.as_ref().map(|d| &g.id == d).unwrap_or(true);
-            matches_dev
-                && g.compute_cap
-                    .as_deref()
-                    .and_then(|cc| cc.parse::<f32>().ok())
-                    .is_some_and(|sm| sm >= 8.9)
-        });
+    let fp8_hw_ok = supports_fp8(hw, device_arg.as_deref());
     let native_fp8 = r.upscale_enabled
         && native_kernels
         && app.native_fp8
@@ -915,11 +905,7 @@ fn build_plan(
     } else if external_active {
         "off_vsdrba".into()
     } else if rife_eff_active {
-        if r.rife.reuse_held_in_rife {
-            "rife".into()
-        } else {
-            "off_rife".into()
-        }
+        "off_rife".into()
     } else if !r.upscale_enabled {
         "off_no_upscale".into()
     } else {
@@ -1061,7 +1047,7 @@ pub fn format_rife_factor(rife: &crate::settings::RifeSettings) -> String {
 }
 
 /// The per-job conf, slot 1, one chain active for every size and frame rate.
-pub fn conf_ini(r: &RenderSettings, app: &AppSettings, media: &MediaInfo, backend: &str) -> String {
+pub fn conf_ini(r: &RenderSettings, app: &AppSettings, media: &MediaInfo, backend: &str, native_fp8: bool) -> String {
     let mut s = String::new();
     let be = match backend {
         "cuda" => "CUDA",
@@ -1083,7 +1069,7 @@ pub fn conf_ini(r: &RenderSettings, app: &AppSettings, media: &MediaInfo, backen
         let _ = writeln!(s, "trt_engine_settings={TRT_ENGINE_SETTINGS}");
     }
     let _ = writeln!(s, "\n[slot_1]\nprofile_name=Anime Upscale Studio");
-    if r.upscale_enabled && native && app.native_fp8 && matches!(backend, "cuda" | "tensorrt" | "tensorrt-rtx") {
+    if native_fp8 {
         let _ = writeln!(s, "native_span_precision=fp8");
     }
     let c = "chain_1";
@@ -1739,7 +1725,7 @@ mod tests {
             duration_ms: Some(1000),
             ..Default::default()
         };
-        let ini = conf_ini(&r, &app, &media, "vulkan");
+        let ini = conf_ini(&r, &app, &media, "vulkan", false);
         assert!(ini.contains("backend=Vulkan\n"));
         assert!(ini.contains("native=yes\n"));
         assert!(ini.contains("chain_1_rife_factor_numerator=5\nchain_1_rife_factor_denominator=2\n"));
@@ -1748,13 +1734,13 @@ mod tests {
         assert!(!ini.contains("native_span_precision=fp8"));
 
         app.native_fp8 = true;
-        let ini_trt = conf_ini(&r, &app, &media, "tensorrt");
+        let ini_trt = conf_ini(&r, &app, &media, "tensorrt", true);
         assert!(ini_trt.contains("[slot_1]\nprofile_name=Anime Upscale Studio\nnative_span_precision=fp8\n"));
 
         // Interpolation-only (no upscaling): chain_1_upscale=no, no model_1_name, no native_span_precision
         r.upscale_enabled = false;
         assert!(effective_chain(&r, &media).is_empty());
-        let ini_no_up = conf_ini(&r, &app, &media, "tensorrt");
+        let ini_no_up = conf_ini(&r, &app, &media, "tensorrt", false);
         assert!(ini_no_up.contains("chain_1_upscale=no\n"));
         assert!(!ini_no_up.contains("chain_1_model_1_name="));
         assert!(!ini_no_up.contains("native_span_precision=fp8"));
@@ -2133,5 +2119,42 @@ mod tests {
             effective_decoder("nvdec", "tensorrt", &hi10p, Path::new("E:/Anime/Ep01.mkv")),
             "auto"
         );
+    }
+}
+
+// Map a point in the concatenated output back to the original timeline.
+// Never let a comparison window straddle a cut.
+pub(crate) fn metric_window(job: &crate::jobs::Job, mut at: f64) -> Option<(f64, f64)> {
+    if !job.settings.trim_enabled { return Some((at, 0.6)); }
+    let duration = job.media.duration_ms.unwrap_or(0) as f64 / 1000.0;
+    for (a,b) in effective_trim_segments(&job.settings, duration) {
+        if at < b-a { return Some((a+at, (b-a-at).min(0.6))); }
+        at -= b-a;
+    }
+    None
+}
+
+pub(crate) fn metric_fps(media: &MediaInfo) -> String {
+    media.video.as_ref().filter(|v| v.fps_num > 0 && v.fps_den > 0)
+        .map(|v| format!("{}/{}", v.fps_num, v.fps_den)).unwrap_or_else(|| "24".into())
+}
+
+fn supports_fp8(hw: &Hardware, device: Option<&str>) -> bool {
+    hw.gpus.iter().any(|gpu| gpu.vendor == "nvidia" && device.is_none_or(|id| id == gpu.id)
+        && gpu.compute_cap.as_deref().and_then(|v| v.parse::<f32>().ok()).is_some_and(|sm| sm >= 8.9))
+}
+
+#[test]
+fn fp8_respects_selected_adapter() {
+    let hw=Hardware { gpus: ["8.6","8.9"].into_iter().map(|cc| crate::hw::Gpu {
+        id:cc.into(), vendor:"nvidia".into(), compute_cap:Some(cc.into()), ..Default::default()
+    }).collect(), ..Default::default() };
+    let mut app=AppSettings::default();
+    app.native_fp8=true;
+    for (cc,expected) in [("8.6",false),("8.9",true)] {
+        let enabled=supports_fp8(&hw,Some(cc));
+        assert_eq!(enabled,expected);
+        assert_eq!(conf_ini(&RenderSettings::default(),&app,&MediaInfo::default(),"cuda",enabled)
+            .contains("native_span_precision=fp8"),expected);
     }
 }

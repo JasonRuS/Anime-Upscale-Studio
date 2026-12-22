@@ -21,7 +21,7 @@ pub struct RenderProbeResult {
     pub(crate) error: Option<String>,
 }
 
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -34,16 +34,18 @@ pub(crate) struct ActiveProbe<'a>(&'a commands::BenchmarkState);
 pub(crate) fn begin_probe<'a>(
     queue: &jobs::Queue, bench: &'a commands::BenchmarkState, en: bool,
 ) -> Result<(ActiveProbe<'a>, Arc<AtomicBool>), String> {
+    let mut slot = bench.cancel.lock().unwrap();
     if queue.snapshot().running || bench.running.swap(true, Ordering::SeqCst) {
         return Err(if en { "The GPU is already busy." } else { "Видеокарта уже занята рендером или проверкой." }.into());
     }
     let cancel = Arc::new(AtomicBool::new(false));
-    *bench.cancel.lock().unwrap() = Some(cancel.clone());
+    *slot = Some(cancel.clone());
     Ok((ActiveProbe(bench), cancel))
 }
 
 impl Drop for ActiveProbe<'_> {
     fn drop(&mut self) {
+        *self.0.kill.lock().unwrap() = None;
         *self.0.cancel.lock().unwrap() = None;
         self.0.running.store(false, Ordering::SeqCst);
     }
@@ -93,12 +95,9 @@ async fn make_sample(
     render: &settings::RenderSettings,
     sample: &Path,
 ) -> Result<(), String> {
-    let start = if render.trim_enabled { render.trim_start_sec.max(0.0) } else { 0.0 };
-    let duration = if render.trim_enabled && render.trim_end_sec > start {
-        (render.trim_end_sec - start).min(2.0)
-    } else {
-        2.0
-    };
+    let (start,end) = engine::effective_trim_segments(render,media.duration_ms.unwrap_or(0) as f64/1000.)
+        .first().copied().unwrap_or((0.,2.));
+    let duration = (end-start).min(2.);
     let capture = proc::command(&paths.ffmpeg_exe())
         .args(["-hide_banner", "-loglevel", "error", "-ss", &format!("{start:.3}"), "-i"])
         .arg(&media.path)
@@ -128,8 +127,13 @@ pub(crate) async fn execute(
     }
     let original_plan = engine::plan_preview(&render, cfg, original, paths, hw);
     if !original_plan.errors.is_empty() { return Err(original_plan.errors.join("\n")); }
+    // TensorRT builds a separate engine for each input shape on the first run.
+    let timeout = match original_plan.backend.as_str() {
+        "tensorrt" | "tensorrt-rtx" => Duration::from_secs(300),
+        _ => Duration::from_secs(30),
+    };
 
-    let dir = paths.temp.join(format!("render-probe-{}", uuid::Uuid::new_v4()));
+    let dir = paths.effective_temp(&cfg.custom_temp_dir).join(format!("render-probe-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).map_err(|error| error.to_string())?;
     let scratch = Scratch(dir);
     let mut local = paths.clone();
@@ -137,7 +141,9 @@ pub(crate) async fn execute(
     let input = scratch.0.join("probe-input.mkv");
     let log_file = scratch.0.join("engine.log");
     let output = scratch.0.join("probe-result.mkv");
-    let offset = if render.trim_enabled { render.trim_start_sec.max(0.0) } else { 0.0 };
+    let offset = engine::effective_trim_segments(&render,original.duration_ms.unwrap_or(0) as f64/1000.)
+        .first().map_or(0.,|s| s.0);
+    let stop = Arc::new(AtomicBool::new(false));
     let zones = engine::effective_rife_exclude_zones(&render, original);
     let run = async {
         make_sample(&local, original, &render, &input).await?;
@@ -160,7 +166,7 @@ pub(crate) async fn execute(
         render.rife.exclude_enabled = !render.rife.exclude_zones.is_empty();
         let plan = engine::plan(&render, cfg, &sample, &local, hw);
         if !plan.errors.is_empty() { return Err(plan.errors.join("\n")); }
-        automation::run_cli_single(&local, hw, &render, cfg, &sample, &plan, &output, None, Some(&log_file)).await
+        automation::run_cli_cancellable(&local, hw, &render, cfg, &sample, &plan, &output, None, Some(&log_file), stop.clone()).await
     };
     let selection = original_plan.device_arg.as_deref().unwrap_or(&cfg.device);
     let before = sample_memory(hw, selection);
@@ -174,11 +180,16 @@ pub(crate) async fn execute(
                 result = &mut run => break result,
                 _ = timer.tick() => {
                     if should_stop() {
+                        stop.store(true, Ordering::SeqCst);
+                        let _ = (&mut run).await;
                         return Err(if en { "Test cancelled." } else { "Пробный рендер остановлен." }.into());
                     }
-                    if start.elapsed() >= Duration::from_secs(30) {
-                        break Err(if en { "The test reached 30 seconds. The selected engine may need to build a cache." }
-                            else { "Проверка заняла больше 30 секунд. Выбранному движку может требоваться сборка кэша." }.into());
+                    if start.elapsed() >= timeout {
+                        stop.store(true, Ordering::SeqCst);
+                        let _ = (&mut run).await;
+                        let seconds = timeout.as_secs();
+                        break Err(if en { format!("Test timed out after {seconds} s. Check the engine log.") }
+                            else { format!("Проверка превысила лимит {seconds} с. Проверьте журнал движка.") });
                     }
                     if let Some(memory) = sample_memory(hw, selection) {
                         peak = Some(peak.unwrap_or(0).max(memory.vram_used_bytes));
@@ -228,7 +239,7 @@ pub async fn run_render_probe(
         if !matches!(id.as_str(),"cuda"|"directml"|"vulkan"|"tensorrt"|"tensorrt-rtx"|"fp8"){return Err("Invalid test backend".into());}
         cfg.native_fp8=id=="fp8";
         cfg.native_kernels=id=="cuda" || id=="fp8";
-        cfg.cuda_fallback="auto".into();
+        cfg.cuda_fallback=if id=="cuda" { "disabled" } else { "auto" }.into();
         cfg.backend=if id=="fp8" {"tensorrt".into()}else{id};
     }
     let en = settings::is_english(&cfg.language);
@@ -319,5 +330,129 @@ mod tests {
         if real_video.is_some() { assert!(report.vram_peak.is_some()); }
         println!("{}", serde_json::to_string(&report).unwrap());
         assert!(std::fs::read_dir(&scratch.0).unwrap().next().is_none());
+
     }
+
+    #[tokio::test]
+    #[ignore = "requires local video, FFmpeg and CUDA runtime"]
+    async fn highlights_real_clip() {
+        use super::*;
+        let root = PathBuf::from(std::env::var_os("STUDIO_PASSTHROUGH_COMPONENTS").unwrap());
+        let mut paths = PortablePaths::resolve_at(root);
+        let temp = std::env::temp_dir().join(format!("aus-trim-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&temp).unwrap();
+        let scratch = Scratch(temp);
+        paths.temp = scratch.0.clone();
+        let source = PathBuf::from(std::env::var_os("STUDIO_RENDER_PROBE_VIDEO").unwrap());
+        let input = scratch.0.join("Кадры без звука.mkv");
+        let output = scratch.0.join("Результат.mkv");
+        let status = proc::command(&paths.ffmpeg_exe()).args(["-v","error","-i"]).arg(source)
+            .args(["-map","0:V:0","-map_chapters","-1","-c","copy"]).arg(&input).status().await.unwrap();
+        assert!(status.success());
+        let media=probe::probe(&paths.ffprobe_exe(),&input,true).unwrap();
+        let hw=crate::hw::detect(&paths.aji_exe(),true);
+        let cfg=settings::AppSettings { language:"en".into(), backend:"cuda".into(), ..Default::default() };
+        let mut r=settings::RenderSettings::default();
+        r.trim_enabled=true;
+        r.multi_trim_ranges=vec![settings::TimeRange{start_sec:1.,end_sec:2.},
+            settings::TimeRange{start_sec:8.,end_sec:11.}];
+        r.crop=settings::CropSettings{enabled:true,w:352,h:192,x:16,y:12};
+        r.rife.enabled=true;
+        r.rife.factor=2;
+        r.rife.factor_den=1;
+        r.encode.encoder="hevc_nvenc".into();
+        r.container="mkv".into();
+        let plan=engine::plan(&r,&cfg,&media,&paths,&hw);
+        assert!(plan.errors.is_empty(),"{:?}",plan.errors);
+        automation::run_cli_single(&paths,&hw,&r,&cfg,&media,&plan,&output,None,None).await.unwrap();
+        let job=jobs::make_job(&input.to_string_lossy(),media,r,&plan,output.clone());
+        let inspection=crate::advisor::inspect_job_output(&job,&paths.ffprobe_exe(),&input,&output,true).unwrap();
+        let result=probe::probe(&paths.ffprobe_exe(),&output,true).unwrap();
+        let video=result.video.unwrap();
+        println!("{}x{}, {}s, {}/{}, SSIM {:?}, PSNR {:?}", video.width,video.height,
+            inspection.duration_sec,video.fps_num,video.fps_den,inspection.ssim_score,inspection.psnr_db);
+        assert!((inspection.duration_sec-4.).abs()<0.15);
+        assert!(video.fps_num > video.fps_den * 45);
+        assert!(inspection.ssim_score.is_some() && inspection.psnr_db.is_some());
+        let vmaf=crate::wave5::compute_vmaf_cambi(&paths,&job,true).unwrap();
+        println!("VMAF {} over {} windows",vmaf.vmaf_mean,vmaf.timeline_vmaf.len());
+        assert_eq!(vmaf.timeline_vmaf.len(),3);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires an isolated local TensorRT installation and real clip"]
+    async fn explicit_gpu_hosts() {
+        use super::*;
+        let root = PathBuf::from(std::env::var_os("STUDIO_TRT_TEST_ROOT").unwrap());
+        let mut paths = PortablePaths::resolve_at(root);
+        components::sync_aji_runtime_json(&paths);
+        let temp = std::env::temp_dir().join(format!("aus-host-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&temp).unwrap();
+        let scratch = Scratch(temp);
+        paths.temp = scratch.0.clone();
+        let hw = crate::hw::detect(&paths.aji_exe(), true);
+        let source = PathBuf::from(std::env::var_os("STUDIO_RENDER_PROBE_VIDEO").unwrap());
+        let media = probe::probe(&paths.ffprobe_exe(), &source, true).unwrap();
+        for host in ["cuda","tensorrt","tensorrt-rtx"] {
+            let cfg = settings::AppSettings { language:"en".into(), backend:host.into(),
+                cuda_fallback:"disabled".into(), native_fp8:false, native_kernels:host=="cuda", ..Default::default() };
+            let mut render = settings::RenderSettings::default();
+            render.encode.encoder = "hevc_nvenc".into();
+            render.auto_model=false;
+            render.chain[0].model="hd-balanced".into();
+            let plan = engine::plan_preview(&render,&cfg,&media,&paths,&hw);
+            assert_eq!(plan.backend,host,"{:?}",plan.errors);
+            let passes = if host == "cuda" { 1 } else { 2 };
+            for pass in 1..=passes {
+                let report = execute(&paths,&hw,render.clone(),&cfg,&media,|| false).await.unwrap();
+                println!("{host} pass {pass}: {}",serde_json::to_string(&report).unwrap());
+                assert!(report.error.is_none());
+                assert!(report.sample_bytes_per_second.is_some());
+                assert_eq!(report.backend,plan.backend_label);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires local CUDA runtime, Ada or newer GPU and video"]
+    fn native_fp8_real_clip() {
+        use super::*;
+        let root = PathBuf::from(std::env::var_os("STUDIO_PASSTHROUGH_COMPONENTS").unwrap());
+        let mut paths = PortablePaths::resolve_at(root);
+        let temp = std::env::temp_dir().join(format!("aus-fp8-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&temp).unwrap();
+        let scratch = Scratch(temp);
+        paths.temp = scratch.0.clone();
+        let hw = crate::hw::detect(&paths.aji_exe(), true);
+        let source = PathBuf::from(std::env::var_os("STUDIO_RENDER_PROBE_VIDEO").unwrap());
+        let media = probe::probe(&paths.ffprobe_exe(), &source, true).unwrap();
+        let cfg = settings::AppSettings { language:"en".into(), backend:"cuda".into(),
+            cuda_fallback:"disabled".into(), native_fp8:true, native_kernels:true, ..Default::default() };
+        let mut render = settings::RenderSettings::default();
+        render.encode.encoder = "hevc_nvenc".into();
+        render.auto_model = false;
+        render.chain[0].model = "hd-balanced".into();
+        assert!(engine::plan_preview(&render,&cfg,&media,&paths,&hw).native_fp8);
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+        let report = rt.block_on(execute(&paths,&hw,render,&cfg,&media,|| false)).unwrap();
+        println!("{}",serde_json::to_string(&report).unwrap());
+        assert!(report.error.is_none());
+        assert_eq!(report.execution,"native");
+        assert_eq!(report.precision.as_deref(),Some("FP8"));
+    }
+}
+
+#[test]
+fn gpu_slot_is_exclusive_and_released_after_cancel() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let queue = jobs::Queue::load(&PortablePaths::resolve_at(root.clone()));
+    let bench = commands::BenchmarkState::default();
+    let (active, stop) = begin_probe(&queue,&bench,true).unwrap();
+    assert!(begin_probe(&queue,&bench,true).is_err());
+    stop.store(true,Ordering::SeqCst);
+    drop(active);
+    assert!(bench.cancel.lock().unwrap().is_none());
+    let (_,fresh) = begin_probe(&queue,&bench,true).unwrap();
+    assert!(!fresh.load(Ordering::SeqCst));
+    let _=std::fs::remove_dir_all(root);
 }

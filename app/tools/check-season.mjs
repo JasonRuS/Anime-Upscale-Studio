@@ -21,8 +21,9 @@ try {
  await page.setViewport({width:1280,height:800});
  await page.goto(url,{waitUntil:"networkidle0"});
  if(await page.$("dialog[open]")) {await shot("setup");await page.keyboard.press("Escape");await sleep(450)}
+ await click(".workbench-modes button:nth-child(2)");
  await click(".source-actions .btn-primary");
- await page.waitForSelector(".smart-choice");
+ await page.waitForSelector(".source-screen .field-head .mono-path");
  await page.evaluate(async()=>{
    const {useStudioStore:store}=await import(performance.getEntriesByType("resource").find(r=>r.name.includes("/stores/studioStore.ts")).name);
    window.testStore=store;
@@ -30,6 +31,7 @@ try {
    const media=[1,2].map(n=>({...source,path:"D:/Anime/S01E0"+n+".mkv",file_name:"S01E0"+n+".mkv",season_episode:[1,n]}));
    store.setState({media,selectedIdx:0});
  });
+ await click(".source-screen .field-head .mono-path + .seg-row button");
  await sleep(900);
  await shot("season350");
  await click(".advice-review .btn-secondary");
@@ -42,6 +44,7 @@ try {
    media[1]={...media[1],video:{...media[1].video,height:576}};
    window.testStore.setState({media});
  });
+ await click(".source-screen .field-head .mono-path + .seg-row button");
  await sleep(850);
  await page.waitForSelector(".advice-review",{timeout:3000});
  assert.equal(await page.$(".advice-review .btn-secondary"),null);

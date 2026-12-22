@@ -118,7 +118,7 @@ function ResultReport({ job }: { job: Job }) {
       <header>
         <h3>{tr("Итог обработки", "Render summary")}</h3>
         {elapsed != null && <span className="num">{tr("Время обработки", "Render time")} {formatSecs(elapsed, isEn)}</span>}
-        {out ? <strong>{out.deep ? tr("Полная проверка пройдена", "Full check passed") : tr("Быстрая проверка пройдена", "Quick check passed")}</strong>
+        {job.output_warning ? <span className="result-warning">{job.output_warning}</span> : out ? <strong>{out.deep ? tr("Полная проверка пройдена", "Full check passed") : tr("Быстрая проверка пройдена", "Quick check passed")}</strong>
           : <span>{tr("Данных проверки нет", "No verification data")}</span>}
       </header>
       <table>
@@ -434,6 +434,7 @@ export function QueuePage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
+  const [retrying,setRetrying]=useState(false);
   const [queueToast, setQueueToast] = useState<string | null>(null);
 
   const [lanOpen, setLanOpen] = useState(false);
@@ -708,6 +709,8 @@ export function QueuePage() {
           ...cur,
           jobs: cur.jobs.filter((j) => j.status === "queued" || j.status === "running"),
         });
+      } else if (cmd==="queue_retry") {
+        syncQueue({...cur,jobs:cur.jobs.map(j=>j.id===args?.id?{...j,status:"queued",progress:null,error:null,output_warning:null,verified_output:null}:j)});
       } else if (cmd === "queue_remove" && typeof args?.id === "string") {
         syncQueue({ ...cur, jobs: cur.jobs.filter((j) => j.id !== args.id) });
       } else if (cmd === "queue_cancel" && typeof args?.id === "string") {
@@ -1241,6 +1244,18 @@ export function QueuePage() {
     (j) => j.status === "done" || j.status === "failed" || j.status === "cancelled",
   ).reverse().sort((a, b) => (b.finished_at ?? "").localeCompare(a.finished_at ?? ""));
   const finishedCount = completedJobs.length;
+  const failedJobs=queue.jobs.filter(j=>j.status==="failed");
+  async function retryFailed(){
+    setRetrying(true);
+    setQueueError(null);
+    try{
+      for(const {id} of failedJobs){
+        if(isTauriEnv())await invoke("queue_retry",{id});
+        else await callQueue("queue_retry",{id});
+      }
+    }catch(error){setQueueError(String(error))}
+    finally{setRetrying(false)}
+  }
 
   const dateLabels = new Intl.DateTimeFormat(isEn ? "en-US" : "ru-RU", { dateStyle: "long" });
   const finishedDay = (job: Job) => {
@@ -1307,6 +1322,7 @@ export function QueuePage() {
             {(job.status === "queued" || job.status === "done") && <MediaCover media={job.media} job={job} />}
             <div className="queue-row-title">
               <strong title={job.input}>{job.file_name}</strong>
+              {job.output_warning&&<small className="result-warning">{job.output_warning}</small>}
               {job.status === "done" && p?.elapsed_secs != null &&
                 <small className="num">{tr("Обработано за", "Rendered in")} {formatSecs(p.elapsed_secs, isEn)}</small>}
             </div>
@@ -1536,15 +1552,15 @@ export function QueuePage() {
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      disabled={liveWallBusyId === job.id}
-                      onClick={() => void handleExportLiveWallpaper(job)}
+                      disabled={liveWallBusyId !== null && liveWallBusyId !== job.id}
+                      onClick={() => liveWallBusyId === job.id ? void invoke("cancel_gpu_benchmark").catch(()=>{}) : void handleExportLiveWallpaper(job)}
                       title={tr(
                         "Экспортировать бесшовную петлю 60 fps для Wallpaper Engine / Lively Wallpaper",
                         "Export a seamless 60 fps loop project for Wallpaper Engine / Lively Wallpaper",
                       )}
                     >
                       {liveWallBusyId === job.id
-                        ? tr("Сборка…", "Exporting…")
+                        ? tr("Отменить", "Cancel")
                         : tr("Живые обои", "Live Wallpaper")}
                     </button>
                   </>
@@ -2136,6 +2152,10 @@ export function QueuePage() {
                 </button>
               </>
             )}
+            {failedJobs.length>0 && !queue.running && <button type="button" className="btn btn-secondary btn-sm"
+              disabled={retrying} onClick={()=>void retryFailed()}>
+              {tr("Вернуть ошибки в очередь","Requeue failed")} · {failedJobs.length}
+            </button>}
             {finishedCount > 0 && (
               <button
                 type="button"
@@ -2873,8 +2893,8 @@ export function QueuePage() {
               <div>{tr("Очередь обработки пуста", "Processing queue is empty")}</div>
               <div className="field-hint">
                 {tr(
-                  "Каждое задание хранит собственный снимок настроек, записывается через временный файл .partial и проверяется через FFprobe.",
-                  "Each job stores its own settings snapshot, writes safely via a .partial file, and verifies output integrity with FFprobe.",
+                  "Открой видео или папку в разделе «Рендер». Отметь нужные серии и нажми «В очередь».",
+                  "Open a video or folder in Render. Select the episodes you want and choose Queue.",
                 )}
               </div>
               <button

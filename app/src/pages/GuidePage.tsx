@@ -20,6 +20,10 @@ export function GuidePage() {
         <section className="guide-basics" aria-labelledby="guide-basics">
           <h2 id="guide-basics">{tr("С чего начать", "Where to start")}</h2>
           <dl>
+            <dt>{tr("Несколько серий","Multiple episodes")}</dt>
+            <dd>{tr("В режиме Light открой папку. Нажми миниатюру для просмотра, а галочками отметь файлы для очереди. Shift + щелчок по галочке выделяет диапазон.", "Open a folder in Light mode. Click a thumbnail to preview it and tick the files to queue. Shift-click a checkbox to select a range.")}</dd>
+            <dt>{tr("Проверка перед запуском","Before rendering")}</dt>
+            <dd>{tr("В «Кадрах» выбери момент и нажми «Сравнить». В сводке проверь имена выходных файлов и предупреждения для выбранных серий.", "Pick a frame and choose Compare. Check the output names and any warnings for the selected episodes in Summary.")}</dd>
             <dt>{tr("Авто по разрешению", "Auto by resolution")}</dt>
             <dd>{tr("Студия подберёт модель по размеру исходного кадра. ×2 удваивает ширину и высоту.", "Studio picks a model by input resolution. 2× doubles width and height.")}</dd>
             <dt>{tr("Интерполяция", "Interpolation")}</dt>

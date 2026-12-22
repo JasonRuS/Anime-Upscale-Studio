@@ -41,29 +41,19 @@ npx tauri build --no-bundle
 
 Готовый бинарник создаётся по пути `$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe` (или `app\src-tauri\target\release\AnimeUpscaleStudio.exe`).
 
-## 3. Сборка поставок Full Portable и Light Portable
+## 3. Сборка Anime Upscale Studio
 
-Архивы официальных зависимостей и их SHA-256 перечислены в `../distribution/SOURCES.md`. Упаковщик проверяет хеш каждого архива перед извлечением и записывает `SHA256SUMS.txt` в поставку. Для обеих поставок используйте один release-бинарник.
-
-Из каталога `app` запустите `..\_downloads\fetch.ps1`, чтобы скачать и проверить входные архивы Full. Параметр `-IncludeTensorRt` дополнительно загрузит пакеты TensorRT для локального использования.
+Из каталога `app` запустите в PowerShell 7 следующие команды. Путь к EXE замените на путь из шага 2, если используете другой каталог Cargo.
 
 ```powershell
-# Полная портативная сборка + ZIP
-powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
-  -Variant Full `
-  -Exe "$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe" `
-  -Out "..\release\v0.0.1\Full\AnimeUpscaleStudio" `
-  -Zip "..\release\v0.0.1\AnimeUpscaleStudio-v0.0.1-Full-Portable-win-x64.zip"
-
-# Облегчённая сборка Light + ZIP
-powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
-  -Variant Light `
-  -Exe "$env:CARGO_TARGET_DIR\release\AnimeUpscaleStudio.exe" `
-  -Out "..\release\v0.0.1\Light\AnimeUpscaleStudio" `
-  -Zip "..\release\v0.0.1\AnimeUpscaleStudio-v0.0.1-Light-Portable-win-x64.zip"
+./tools/assemble-portable.ps1 -Exe ./src-tauri/target/release/AnimeUpscaleStudio.exe
+$v = (Get-Content ./package.json -Raw | ConvertFrom-Json).version
+./tools/check-portable.ps1 -Release "../release/v$v"
 ```
 
-Для Authenticode-подписи используйте доверенный сертификат издателя из `Cert:\CurrentUser\My`. Подпишите release-бинарник один раз перед упаковкой, чтобы EXE в обоих архивах совпадали по SHA-256. Упаковщик также поддерживает `-SigningCertificateThumbprint` и `-TimestampServer` для подписи отдельной поставки.
+В новой папке `release/vX.Y.Z` появятся распакованная Studio, архив AnimeUpscaleStudio-vX.Y.Z.zip, идентичный EXE для обновления и SHA256SUMS.txt. Для повторной упаковки укажите новую папку через `-Release` в обеих командах. Для предпросмотра D3D11 передайте упаковщику `-PreviewRuntime` с путём к подготовленным библиотекам и программам. Движок, FFmpeg и модели устанавливаются при первом запуске.
+
+Для Authenticode-подписи используйте доверенный сертификат издателя из `Cert:\CurrentUser\My`. Упаковщик также поддерживает `-SigningCertificateThumbprint` и `-TimestampServer` для подписи отдельной поставки.
 
 ## 4. Сквозной перенос дорожек
 
@@ -73,7 +63,7 @@ powershell -ExecutionPolicy Bypass -File tools\assemble-portable.ps1 `
 
 Обрезка и экспорт сцен блокируются, когда у источника есть дорожки или главы, привязанные ко времени. Для такого источника с переменной частотой кадров требуется сохранить VFR и отключить интерполяцию, деинтерлейс и рендер сегментами. Устаревшие параметры звука, субтитров и OCR в сохранённых профилях и заданиях игнорируются.
 
-Отдельная сквозная проверка использует установленный движок, модели и Vulkan. Запускайте её из каталога `app`, указав путь к Full Portable или к рабочей установке с загруженными компонентами. Скрипт создаёт короткие образцы и результаты во временной папке Windows.
+Отдельная сквозная проверка использует установленный движок, модели и Vulkan. Запускайте её из каталога `app`, указав путь к рабочей установке с загруженными компонентами. Скрипт создаёт короткие образцы и результаты во временной папке Windows.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\check-passthrough.ps1 -ComponentsDir 'D:\Programs\AnimeUpscaleStudio'

@@ -1,3 +1,4 @@
+import { readPreference, writePreference } from "../lib/storage";
 import {invoke} from "@tauri-apps/api/core";
 import {isTauriEnv} from "../stores/studioStore";
 import {useRef,useEffect,useState} from "react";
@@ -80,7 +81,7 @@ export function Season(){
   const [saved,setSaved]=useState("");
   useEffect(()=>{
     setSelected("");
-    try { setSaved(key ? localStorage.getItem(key) || "" : ""); } catch {setSaved("");}
+    try { setSaved(key ? readPreference(key) || "" : ""); } catch {setSaved("");}
   },[items,key]);
   const apply=(name:string)=>{
     const profile=profiles.find(p=>p.name===name);
@@ -101,7 +102,7 @@ export function Season(){
     {key && selected && <label className="check-row">
       <input type="checkbox" checked={saved===selected} onChange={e=>{
         const name=e.target.checked?selected:"";
-        try {if(name)localStorage.setItem(key,name);else localStorage.removeItem(key);setSaved(name);}
+        try {if(name)writePreference(key,name);else writePreference(key,null);setSaved(name);}
         catch {setSaved("");}
       }}/>{tr("Запомнить профиль","Remember profile")}</label>}
     <label className="check-row"><input type="checkbox" checked={render.skip_existing_outputs} onChange={e=>update({skip_existing_outputs:e.target.checked})}/>{tr("Пропускать готовые","Skip completed")}</label>

@@ -96,6 +96,8 @@ pub struct Job {
     pub note: Option<String>,
     pub log_path: Option<String>,
     pub output_size: Option<u64>,
+    #[serde(default,skip_deserializing,skip_serializing_if="Option::is_none")]
+    pub output_warning: Option<String>,
     #[serde(default,skip_deserializing)]
     pub resume_status: Option<String>,
     #[serde(default)]
@@ -142,6 +144,10 @@ pub fn resume_status(r: &RenderSettings, m: &MediaInfo) -> &'static str {
 }
 
 impl Job {
+    fn counts_in_batch(&self, cancelled: bool) -> bool {
+        !cancelled && !self.is_preview()
+    }
+
     fn is_preview(&self) -> bool {
         self.comparison || self.preview_clip
     }
@@ -207,6 +213,15 @@ impl Queue {
         for j in jobs.iter_mut() {
             crate::settings::normalize_render(&mut j.settings);
             j.paused = false;
+            // Preserve history when a result has been moved or edited outside Studio.
+            if j.status == Status::Done && !j.output.is_empty() && !j.settings.container.starts_with("seq_")
+                && !j.output.starts_with(r"\\") && !j.output.starts_with("//") {
+                j.output_warning = match std::fs::metadata(&j.output) {
+                    Ok(info) if info.is_file() && j.output_size.is_none_or(|n| n == info.len()) => None,
+                    Ok(_) => Some(if en {"Output changed since verification"} else {"После проверки файл изменился"}.into()),
+                    Err(_) => Some(if en {"Output unavailable at the saved path"} else {"Результат недоступен по сохранённому пути"}.into()),
+                };
+            }
             if j.status == Status::Running {
                 j.status = Status::Queued;
                 j.progress = None;
@@ -343,35 +358,20 @@ pub fn set_taskbar_progress(app: &AppHandle, status: ProgressBarStatus, pct: Opt
     }
 }
 
-fn register_stage_pids(app: &AppHandle, job_id: Option<&str>, kill: Arc<KillJob>, pids: &[u32]) {
-    let should_suspend = {
-        let q = app.state::<Queue>();
-        let mut matched = None;
-        if let Some(jid) = job_id {
-            for slot in [&q.current, &q.current_secondary] {
-                let mut guard = slot.lock().unwrap();
-                if let Some(c) = guard.as_mut().filter(|c| c.id == jid) {
-                    c.kill = Some(kill.clone());
-                    c.pids = pids.to_vec();
-                    matched = Some(c.paused.load(Ordering::SeqCst));
-                    break;
-                }
-            }
+fn register_stage_pids(app: &AppHandle, id: &str, kill: Arc<KillJob>, pids: &[u32]) {
+    attach_stage(&app.state::<Queue>(), id, kill, pids);
+}
+
+fn attach_stage(q: &Queue, id: &str, kill: Arc<KillJob>, pids: &[u32]) {
+    q.update_current_slot(id, |c| {
+        c.pids = pids.to_vec();
+        if c.cancelled.load(Ordering::SeqCst) {
+            kill.terminate();
+        } else if c.paused.load(Ordering::SeqCst) && !pids.is_empty() {
+            proc::set_process_tree_suspended(pids, true);
         }
-        matched.unwrap_or_else(|| {
-            let mut guard = q.current.lock().unwrap();
-            if let Some(c) = guard.as_mut() {
-                c.kill = Some(kill);
-                c.pids = pids.to_vec();
-                c.paused.load(Ordering::SeqCst)
-            } else {
-                false
-            }
-        })
-    };
-    if should_suspend && !pids.is_empty() {
-        proc::set_process_tree_suspended(pids, true);
-    }
+        c.kill = Some(kill);
+    });
 }
 
 pub fn emit_queue(app: &AppHandle) {
@@ -473,7 +473,7 @@ pub fn make_job(
         error: None,
         note: None,
         log_path: None,
-        output_size: None, verified_output: None, resume_status: None,
+        output_size: None, output_warning: None, verified_output: None, resume_status: None,
         peak_vram_bytes: None,
         comparison: false,
         preview_clip: false,
@@ -499,8 +499,13 @@ fn start_workers(app: &AppHandle, allow_parallel: bool) {
     let _gate = components.removal_gate.lock().unwrap();
     if components.engine_busy() {return;}
     let q = app.state::<Queue>();
+    let bench = app.state::<crate::commands::BenchmarkState>();
+    let gpu_gate = bench.cancel.lock().unwrap();
+    if bench.running.load(Ordering::SeqCst) { return; }
     q.stop_after_current.store(false, Ordering::SeqCst);
-    if !q.running.swap(true, Ordering::SeqCst) {
+    let start_primary = !q.running.swap(true, Ordering::SeqCst);
+    drop(gpu_gate);
+    if start_primary {
         emit_queue(app);
         let app_p = app.clone();
         tauri::async_runtime::spawn(async move {
@@ -631,21 +636,22 @@ pub fn stop_after_current(app: &AppHandle) {
     emit_queue(app);
 }
 
+fn cancel_active(q: &Queue, id: &str) -> bool {
+    let mut matched = false;
+    q.update_current_slot(id, |c| {
+        matched = true;
+        c.cancelled.store(true, Ordering::SeqCst);
+        if c.paused.swap(false, Ordering::SeqCst) && !c.pids.is_empty() {
+            proc::set_process_tree_suspended(&c.pids, false);
+        }
+        if let Some(kill) = &c.kill { kill.terminate(); }
+    });
+    matched
+}
+
 pub fn cancel(app: &AppHandle, id: &str) {
     let q = app.state::<Queue>();
-    for slot in [&q.current, &q.current_secondary] {
-        let mut cur = slot.lock().unwrap();
-        if let Some(c) = cur.as_mut().filter(|c| c.id == id) {
-            c.cancelled.store(true, Ordering::SeqCst);
-            if c.paused.swap(false, Ordering::SeqCst) && !c.pids.is_empty() {
-                proc::set_process_tree_suspended(&c.pids, false);
-            }
-            if let Some(k) = &c.kill {
-                k.terminate();
-            }
-            return; // the worker records the status
-        }
-    }
+    if cancel_active(&q, id) { return; }
     q.update(id, |j| {
         if j.status == Status::Queued {
             j.status = Status::Cancelled;
@@ -682,10 +688,14 @@ pub fn retry(app: &AppHandle, id: &str) {
             j.paused = false;
             j.error = None;
             j.note = None;
+            j.segments.clear();
+            j.active_segment = None;
             j.progress = None;
             j.started_at = None;
             j.finished_at = None;
             j.output_size = None;
+            j.output_warning = None;
+            j.verified_output = None;
             j.peak_vram_bytes = None;
             j.native_status = None;
             j.reused_frames = None;
@@ -992,7 +1002,7 @@ async fn worker(app: AppHandle, is_secondary: bool, device_override: Option<Stri
         // Atomically claim next Queued job so Dual-GPU workers never grab the same item
         let next = {
             let mut guard = q.jobs.lock().unwrap();
-            if let Some(j) = guard.iter_mut().find(|j| j.status == Status::Queued && (!is_secondary || !j.comparison)) {
+            if let Some(j) = guard.iter_mut().find(|j| j.status == Status::Queued && (!is_secondary || !j.is_preview())) {
                 j.status = Status::Running;
                 j.paused = false;
                 j.started_at = Some(now());
@@ -1124,7 +1134,7 @@ async fn worker(app: AppHandle, is_secondary: bool, device_override: Option<Stri
             }
         });
         match &result {
-            Ok(out_p) if !job.comparison => {
+            Ok(out_p) if job.counts_in_batch(was_cancelled) => {
                 done_in_batch += 1;
                 last_done_output = Some(out_p.clone());
                 // Feature #47: Record job in Studio Analytics & GPU Speedbook
@@ -1166,7 +1176,7 @@ async fn worker(app: AppHandle, is_secondary: bool, device_override: Option<Stri
                 let _ = app.emit("analytics-changed", updated_analytics);
             }
             Ok(_) => {}
-            Err(_) if was_cancelled || job.comparison => {}
+            Err(_) if !job.counts_in_batch(was_cancelled) => {}
             Err(_) => failed_in_batch += 1,
         }
         save_and_emit(&app);
@@ -1573,7 +1583,7 @@ async fn run_job(
             &app_settings,
             &input,
             &partial,
-            Some(app),
+            Some((app, ctx.id)),
             &cancelled,
             |cur_p, tot_p| {
                 let pct = Some((cur_p as f64 / tot_p.max(1) as f64 * 100.0).min(99.0));
@@ -1624,7 +1634,7 @@ async fn run_job(
             &media,
             &plan,
             &partial,
-            Some(app),
+            Some((app, ctx.id)),
             Some(&cancelled),
         )
         .await
@@ -1684,7 +1694,7 @@ async fn run_job(
         if media.is_sequence || trim_active || tonemap_active || crop_active || restore_active || descale_active {
             let pre_filtered = tonemap_active || crop_active || restore_active || descale_active;
             if let Err(e) = run_pre_stage(
-                &ctx,
+                Some(&ctx), en,
                 &paths,
                 &input,
                 &pre_mkv,
@@ -1775,7 +1785,7 @@ async fn run_job(
     }
 
     let conf = paths.temp.join(format!("{}.conf", job.id));
-    if let Err(e) = std::fs::write(&conf, engine::conf_ini(&stage_settings, &app_settings, &work_media, &work_plan.backend)) {
+    if let Err(e) = std::fs::write(&conf, engine::conf_ini(&stage_settings, &app_settings, &work_media, &work_plan.backend, work_plan.native_fp8)) {
         cleanup(&[&pre_mkv]);
         return Err(if en { format!("Configuration write error: {e}") } else { format!("Конфигурация: {e}") });
     }
@@ -1818,6 +1828,7 @@ async fn run_job(
         && !engine::is_hdr_media(&work_media) && dur_ms>=15_000
         && matches!(engine::effective_chain(&stage_settings,&work_media).as_slice(), [step] if matches!(step.model.as_str(),"hd-balanced"|"hd-sharp-balanced"));
     if !stage_settings.qc_balanced_seconds.is_empty() && (!adaptive || hybrid_exclude_active) {
+        cleanup(&[&pre_mkv, &conf]);
         return Err("QC repair needs compatible adaptive HD video".into());
     }
     let chunked_active = !hybrid_exclude_active
@@ -2115,24 +2126,26 @@ async fn run_job(
         let mode = job.settings.scene_cut_mode.clone();
         let out_dur_ms = out_media.duration_ms;
         let fps_val = out_fps.0.max(1) as f64 / out_fps.1.max(1) as f64;
-        if let Ok(Ok(shots)) = tokio::task::spawn_blocking(move || {
+        let result = tokio::task::spawn_blocking(move || {
             crate::advisor::process_scene_cuts(&ff, &tgt, out_dur_ms, fps_val, &mode)
-        })
-        .await
-        {
-            if shots > 0 {
-                app.state::<Queue>().update(&job.id, |j| {
-                    let add = if en {
-                        format!("Scene cuts exported: {shots} shots")
-                    } else {
-                        format!("Экспорт сцен: {shots} планов")
-                    };
-                    j.note = Some(match j.note.take() {
-                        Some(prev) if !prev.is_empty() => format!("{prev}; {add}"),
-                        _ => add,
-                    });
+        }).await.map_err(|e| e.to_string()).and_then(|r| r);
+        let add = match result {
+            Ok(0) => None,
+            Ok(n) if job.settings.scene_cut_mode == "clips" => Some(if en {
+                format!("Approximate keyframe cuts: {} of {n} (limit 200)", n.min(200))
+            } else {
+                format!("Нарезка по ключевым кадрам, границы приблизительные. Сохранено {} из {n} (лимит 200)", n.min(200))
+            }),
+            Ok(n) => Some(if en { format!("Scene markers: {n}") } else { format!("Маркеры сцен: {n}") }),
+            Err(e) => Some(if en { format!("Scene export failed: {e}") } else { format!("Ошибка экспорта сцен: {e}") }),
+        };
+        if let Some(add) = add {
+            app.state::<Queue>().update(&job.id, |j| {
+                j.note = Some(match j.note.take() {
+                    Some(prev) if !prev.is_empty() => format!("{prev}; {add}"),
+                    _ => add,
                 });
-            }
+            });
         }
     }
     ctx.log(&format!("output: {}", target.display()));
@@ -2250,7 +2263,7 @@ pub async fn run_standalone_image(
     media: &MediaInfo,
     plan: &Plan,
     out_partial: &Path,
-    app_opt: Option<&AppHandle>,
+    app_opt: Option<(&AppHandle, &str)>,
     cancelled_opt: Option<&Arc<AtomicBool>>,
 ) -> Result<(), String> {
     let en = crate::settings::is_english(&app_cfg.language);
@@ -2296,7 +2309,7 @@ pub async fn run_standalone_image(
     let mut img_render = render.clone();
     img_render.crop.enabled = false;
     img_render.restore.enabled = false;
-    std::fs::write(&img_conf, engine::conf_ini(&img_render, app_cfg, media, &plan.backend))
+    std::fs::write(&img_conf, engine::conf_ini(&img_render, app_cfg, media, &plan.backend, plan.native_fp8))
         .map_err(|e| e.to_string())?;
 
     let inv = engine::aji_args(
@@ -2320,14 +2333,23 @@ pub async fn run_standalone_image(
     let kill = Arc::new(KillJob::new().map_err(|e| e.to_string())?);
     let child = aji_cmd.spawn().map_err(|e| e.to_string())?;
     let _ = kill.assign(&child);
-    if let Some(app) = app_opt {
+    if let Some((app, id)) = app_opt {
         let pid_vec: Vec<u32> = child.id().into_iter().collect();
-        register_stage_pids(app, None, kill.clone(), &pid_vec);
+        register_stage_pids(app, id, kill.clone(), &pid_vec);
     }
     if cancelled_opt.is_some_and(|c| c.load(Ordering::SeqCst)) {
         kill.terminate();
     }
-    let aji_res = child.wait_with_output().await.map_err(|e| e.to_string())?;
+    let output = child.wait_with_output();
+    tokio::pin!(output);
+    let aji_res = loop {
+        tokio::select! {
+            result = &mut output => break result.map_err(|e| e.to_string())?,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                if cancelled_opt.is_some_and(|c| c.load(Ordering::SeqCst)) { kill.terminate(); }
+            }
+        }
+    };
     cleanup(&[&img_in, &img_conf]);
     if cancelled_opt.is_some_and(|c| c.load(Ordering::SeqCst)) {
         cleanup(&[&img_aji]);
@@ -2502,7 +2524,7 @@ async fn run_hybrid_rife_exclude(
         }
         seg_set.encode.encoder = "ffv1".into();
 
-        std::fs::write(&seg_conf, engine::conf_ini(&seg_set, app_settings, work_media, &work_plan.backend))
+        std::fs::write(&seg_conf, engine::conf_ini(&seg_set, app_settings, work_media, &work_plan.backend, work_plan.native_fp8))
             .map_err(|e| e.to_string())?;
         let mut seg_plan = work_plan.clone();
         seg_plan.needs_remux = true;
@@ -2517,7 +2539,7 @@ async fn run_hybrid_rife_exclude(
             &seg_conf,
             true,
         );
-        let mut exec_args = inv.args;
+        let mut exec_args = inv.args.clone();
         exec_args.extend([
             "--preview".into(),
             preview_jpg.to_string_lossy().into_owned(),
@@ -2881,11 +2903,11 @@ async fn run_chunked_aji(
             seg_set.chain=engine::effective_chain(&seg_set,work_media);
             seg_set.auto_model=false;
             seg_set.chain[0].model=model.into();
-            let ini=engine::conf_ini(&seg_set,app_settings,work_media,&work_plan.backend);
+            let ini=engine::conf_ini(&seg_set,app_settings,work_media,&work_plan.backend, work_plan.native_fp8);
             std::fs::write(&scene_conf,&ini).map_err(|e|e.to_string())?;
             if let Some((from,to))=input.file_name().and_then(|n|n.to_str()).and_then(|n|file_ranges.get(n)) {
                 if to > from && !needs_qc_balance(Some((*from,*to)), &seg_set.qc_balanced_seconds) {
-                    let key=format!("v6|{:?}|{:?}|{:?}|{:?}|{:?}|{}{}{:?}{:?}{:?}{:?}{:?}{:?}",work_plan.device_arg,work_plan.backend,seg_set.reuse_held_frames,seg_set.restore,seg_set.internal_force_ffv1,shared_identity,ini,seg_set.encode,out_fps,work_plan.est_video_kbps,seg_set.final_size,seg_set.mastering,work_media.video.as_ref().map(|v|(v.width,v.height,&v.pix_fmt,&v.color_space,&v.color_primaries,&v.color_transfer,&v.color_range)));
+                    let key=format!("v7|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}{}{:?}{:?}{:?}{:?}{:?}{:?}",(&seg_set.held_frame_profile,&seg_set.square_pixels,&seg_set.deinterlace,&seg_set.on_damage,&app_settings.decoder),work_plan.device_arg,work_plan.backend,seg_set.reuse_held_frames,seg_set.restore,seg_set.internal_force_ffv1,shared_identity,ini,seg_set.encode,out_fps,work_plan.est_video_kbps,seg_set.final_size,seg_set.mastering,work_media.video.as_ref().map(|v|(v.width,v.height,&v.pix_fmt,&v.color_space,&v.color_primaries,&v.color_transfer,&v.color_range)));
                     cached=crate::lab::reusable(&paths.ffmpeg_exe(),input,&paths.cache,&key).await;
                 }
             }
@@ -2914,7 +2936,7 @@ async fn run_chunked_aji(
             conf,
             true,
         );
-        let mut exec_args = inv.args;
+        let mut exec_args = inv.args.clone();
         exec_args.extend([
             "--preview".into(),
             preview_jpg.to_string_lossy().into_owned(),
@@ -2949,7 +2971,7 @@ async fn run_chunked_aji(
                 let child = ffmpeg.spawn().map_err(|error| error.to_string())?;
                 let kill = Arc::new(KillJob::new().map_err(|error| error.to_string())?);
                 let _ = kill.assign(&child);
-                register_stage_pids(ctx.app, Some(ctx.id), kill.clone(), &child.id().into_iter().collect::<Vec<_>>());
+                register_stage_pids(ctx.app, ctx.id, kill.clone(), &child.id().into_iter().collect::<Vec<_>>());
                 if cancelled.load(Ordering::SeqCst) { kill.terminate(); }
                 let result = child.wait_with_output().await.map_err(|error| error.to_string())?;
                 let _ = std::fs::remove_file(&guard_path);
@@ -2979,7 +3001,7 @@ async fn run_chunked_aji(
             let hw = q.hw.lock().unwrap().clone().unwrap_or_default();
             let free = crate::gpu_telemetry::sample(&hw, &app_settings.device)
                 .map(|s|s.vram_total_bytes.saturating_sub(s.vram_used_bytes)/(1024*1024)).unwrap_or(1024);
-            let flags = &exec_args[..exec_args.len()-4];
+            let flags = &inv.args;
             memory::recover(ctx,paths,work_media,work_plan,&seg_set,flags,output,preview_jpg,
                 cancelled,out_fps,window_ms,free,error,(base_pct,span_pct)).await?;
         }
@@ -3053,8 +3075,9 @@ pub(crate) fn add_pre_stage_input(args: &mut Vec<String>, input: &Path, trim: Op
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run_pre_stage(
-    ctx: &Ctx<'_>,
+pub(crate) async fn run_pre_stage(
+    ctx: Option<&Ctx<'_>>,
+    en: bool,
     paths: &PortablePaths,
     input: &Path,
     out_mkv: &Path,
@@ -3064,7 +3087,6 @@ async fn run_pre_stage(
     tonemap_active: bool,
     cancelled: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let en = ctx.en;
     let base_vfs = pre_vf_parts(r, media, tonemap_active);
     let mut pre_vfs = if !base_vfs.is_empty() {
         let mut full = pre_vf_parts_ex(r, media, tonemap_active, true);
@@ -3088,7 +3110,7 @@ async fn run_pre_stage(
         let fps = r.sequence_fps.clamp(1, 240);
         let start_num = media.sequence_start.unwrap_or(0);
         let lbl = if en { "Assembling frame sequence" } else { "Сборка секвенции кадров" };
-        ctx.set("pre_stage", lbl, Some(10.0), 0, 0, None, None);
+        if let Some(ctx) = ctx { ctx.set("pre_stage", lbl, Some(10.0), 0, 0, None, None); }
         if pre_vfs.is_empty() {
             pre_vfs.push("scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=lanczos".into());
             pre_vfs.push("format=yuv420p10le".into());
@@ -3132,20 +3154,22 @@ async fn run_pre_stage(
     } else {
         Vec::new()
     };
+    if trim_active && trim_segs.is_empty() { return Err("Invalid trim range".into()); }
     if trim_segs.len() >= 2 {
         let lbl = if en {
             "Extracting & concatenating highlight segments"
         } else {
             "Нарезка и склейка выбранных фрагментов (Multi-Trim)"
         };
-        ctx.set("pre_stage", lbl, Some(0.0), 0, 0, None, None);
-        let work_dir = paths.temp.join(format!("mtrim_{}", ctx.id));
+        if let Some(ctx) = ctx { ctx.set("pre_stage", lbl, Some(0.0), 0, 0, None, None); }
+        let work_dir = paths.temp.join(format!("mtrim_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
         let vf_joined = if !pre_vfs.is_empty() {
             Some(pre_vfs.join(","))
         } else {
             None
         };
+        let _scratch = crate::render_probe::Scratch(work_dir.clone());
         let mut seg_files = Vec::with_capacity(trim_segs.len());
         for (idx, (s0, s1)) in trim_segs.iter().enumerate() {
             if cancelled.load(Ordering::SeqCst) {
@@ -3181,7 +3205,7 @@ async fn run_pre_stage(
                 return Err(String::from_utf8_lossy(&sr.stderr).trim().to_string());
             }
             let pct = ((idx + 1) as f64 / trim_segs.len() as f64 * 90.0).min(95.0);
-            ctx.set("pre_stage", lbl, Some(pct), (idx + 1) as i64, trim_segs.len() as i64, None, None);
+            if let Some(ctx) = ctx { ctx.set("pre_stage", lbl, Some(pct), (idx + 1) as i64, trim_segs.len() as i64, None, None); }
             seg_files.push(seg_out);
         }
         let list_txt = work_dir.join("concat.txt");
@@ -3229,8 +3253,7 @@ async fn run_pre_stage(
     };
 
     let eff_ms = engine::effective_duration_ms(r, media).unwrap_or(10_000);
-    let eff_sec = (eff_ms as f64 / 1000.0).max(0.1);
-    ctx.set("pre_stage", label, Some(0.0), 0, 0, None, None);
+    if let Some(ctx) = ctx { ctx.set("pre_stage", label, Some(0.0), 0, 0, None, None); }
 
     let mut args: Vec<String> = [
         "-hide_banner",
@@ -3268,33 +3291,16 @@ async fn run_pre_stage(
     if !pre_vfs.is_empty() {
         let vf_joined = std::mem::take(&mut pre_vfs).join(",");
         args.extend(["-vf".into(), vf_joined]);
-        if vfr_passthrough {
-            args.extend(["-fps_mode".into(), "passthrough".into()]);
-        }
-        args.extend([
-            "-c:v".into(),
-            "ffv1".into(),
-            "-level".into(),
-            "3".into(),
-        ]);
-    } else if trim_active || eff_sec <= 90.0 {
-        if vfr_passthrough {
-            args.extend(["-fps_mode".into(), "passthrough".into()]);
-        }
-        args.extend(["-c:v".into(), "ffv1".into(), "-level".into(), "3".into()]);
-    } else {
-        args.extend([
-            "-c:v".into(),
-            "copy".into(),
-            "-avoid_negative_ts".into(),
-            "make_zero".into(),
-        ]);
     }
+    if vfr_passthrough {
+        args.extend(["-fps_mode".into(), "passthrough".into()]);
+    }
+    args.extend(["-c:v".into(), "ffv1".into(), "-level".into(), "3".into()]);
     args.extend([
         out_mkv.to_string_lossy().into_owned(),
     ]);
 
-    ctx.log(&format!("pre_stage: {}", engine::display_command(&paths.ffmpeg_exe(), &args)));
+    if let Some(ctx) = ctx { ctx.log(&format!("pre_stage: {}", engine::display_command(&paths.ffmpeg_exe(), &args))); }
 
     let mut cmd = proc::command(&paths.ffmpeg_exe());
     cmd.args(&args)
@@ -3311,7 +3317,7 @@ async fn run_pre_stage(
     })?;
     let _ = kill.assign(&child);
     let pid_vec: Vec<u32> = child.id().into_iter().collect();
-    register_stage_pids(ctx.app, Some(ctx.id), kill.clone(), &pid_vec);
+    if let Some(ctx) = ctx { register_stage_pids(ctx.app, ctx.id, kill.clone(), &pid_vec); }
     if cancelled.load(Ordering::SeqCst) {
         kill.terminate();
     }
@@ -3338,7 +3344,7 @@ async fn run_pre_stage(
         }
         if let Some(v) = l.strip_prefix("out_time_us=") {
             if let (Ok(us), true) = (v.trim().parse::<f64>(), dur_us > 0.0) {
-                ctx.set("pre_stage", label, Some((us / dur_us * 100.0).clamp(0.0, 100.0)), 0, 0, None, None);
+                if let Some(ctx) = ctx { ctx.set("pre_stage", label, Some((us / dur_us * 100.0).clamp(0.0, 100.0)), 0, 0, None, None); }
             }
         }
     }
@@ -3346,7 +3352,7 @@ async fn run_pre_stage(
     let _ = et.await;
     let errs = err_lines.lock().unwrap().clone();
     for e in &errs {
-        ctx.log(e);
+        if let Some(ctx) = ctx { ctx.log(e); }
     }
     if cancelled.load(Ordering::SeqCst) {
         return Err("cancelled".into());
@@ -3518,7 +3524,7 @@ async fn run_streamed_aji(
             let _ = kill.assign(producer);
             let _ = kill.assign(consumer);
             let pids: Vec<_> = [producer.id(), consumer.id()].into_iter().flatten().collect();
-            register_stage_pids(ctx.app, Some(ctx.id), kill.clone(), &pids);
+            register_stage_pids(ctx.app, ctx.id, kill.clone(), &pids);
             if cancelled.load(Ordering::SeqCst) { kill.terminate(); }
             Ok(())
         }).await?;
@@ -3615,7 +3621,7 @@ async fn run_aji_once(
         let _ = kill.assign(&stream.child);
         pid_vec.extend(stream.child.id());
     }
-    register_stage_pids(ctx.app, Some(ctx.id), kill.clone(), &pid_vec);
+    register_stage_pids(ctx.app, ctx.id, kill.clone(), &pid_vec);
     if cancelled.load(Ordering::SeqCst) {
         kill.terminate();
     } else if let Some((_, estimate)) = &interpolation {
@@ -4047,7 +4053,7 @@ async fn run_remux(
     };
     let _ = kill.assign(&child);
     let pid_vec: Vec<u32> = child.id().into_iter().collect();
-    register_stage_pids(ctx.app, Some(ctx.id), kill.clone(), &pid_vec);
+    register_stage_pids(ctx.app, ctx.id, kill.clone(), &pid_vec);
     if cancelled.load(Ordering::SeqCst) {
         kill.terminate();
     }
@@ -4290,7 +4296,7 @@ pub(crate) async fn decode_check(worker: Option<(&Ctx<'_>,&AtomicBool)>, ffmpeg:
     let child = cmd.spawn().map_err(|e| e.to_string())?;
     kill.assign(&child).map_err(|e| e.to_string())?;
     if let Some((ctx,cancelled))=worker {
-        register_stage_pids(ctx.app, Some(ctx.id), kill.clone(), &child.id().into_iter().collect::<Vec<_>>());
+        register_stage_pids(ctx.app, ctx.id, kill.clone(), &child.id().into_iter().collect::<Vec<_>>());
         if cancelled.load(Ordering::SeqCst) { kill.terminate(); }
     }
     let out = child.wait_with_output().await.map_err(|e| e.to_string())?;
@@ -4412,6 +4418,95 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn checks_completed_outputs_without_requeueing() {
+        let root=std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let paths=PortablePaths::resolve_at(root.clone());
+        let file=root.join("episode.mp4");
+        let mut job=dummy_job("episode",Status::Done);
+        job.output=file.to_string_lossy().into_owned();
+        job.output_size=Some(3);
+        std::fs::write(paths.queue_file(),serde_json::to_vec(&[job]).unwrap()).unwrap();
+        for size in [0,2,3] {
+            if size>0 {std::fs::write(&file,vec![1u8;size]).unwrap();}
+            let queue=Queue::load(&paths);
+            let jobs=queue.jobs.lock().unwrap();
+            assert!(jobs[0].status==Status::Done);
+            assert_eq!(jobs[0].output_warning.is_some(),size!=3);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "requires two local FFmpeg video decoders"]
+    async fn two_active_decoders_cancel_independently() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let q = Queue::load(&PortablePaths::resolve_at(root.clone()));
+        let _scratch = crate::render_probe::Scratch(root);
+        let ff = PathBuf::from(std::env::var_os("STUDIO_FF").unwrap());
+        let start = |id: &str, file: &str, slot: &Mutex<Option<Current>>| {
+            let child = proc::command(&ff).args(["-nostdin","-v","error","-re","-i"])
+                .arg(std::env::var_os(file).unwrap()).args(["-map","0:V:0","-f","null","-"])
+                .spawn().unwrap();
+            let kill = Arc::new(KillJob::new().unwrap());
+            kill.assign(&child).unwrap();
+            *slot.lock().unwrap() = Some(Current {id:id.into(), ..Default::default()});
+            attach_stage(&q, id, kill, &[child.id().unwrap()]);
+            child
+        };
+        let mut a = start("a","STUDIO_RENDER_PROBE_VIDEO",&q.current);
+        let mut b = start("b","STUDIO_LIVE_PREVIEW_VIDEO",&q.current_secondary);
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(a.try_wait().unwrap().is_none() && b.try_wait().unwrap().is_none());
+        assert!(!cancel_active(&q,"finished"));
+        assert!(cancel_active(&q,"b"));
+        assert!(!b.wait().await.unwrap().success());
+        assert!(a.try_wait().unwrap().is_none());
+        assert!(cancel_active(&q,"a"));
+        assert!(!a.wait().await.unwrap().success());
+    }
+
+    #[test]
+    fn workers_update_only_matching_slot() {
+        let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let q = Queue::load(&PortablePaths::resolve_at(root.clone()));
+        *q.current.lock().unwrap() = Some(Current { id:"a".into(), pids:vec![11], ..Default::default() });
+        *q.current_secondary.lock().unwrap() = Some(Current { id:"b".into(), ..Default::default() });
+        q.update_current_slot("b", |c| { c.pids=vec![22]; c.cancelled.store(true,Ordering::SeqCst); });
+        q.update_current_slot("gone", |_| panic!("stale job"));
+        let a = q.current.lock().unwrap();
+        assert_eq!(a.as_ref().unwrap().pids, [11]);
+        assert!(!a.as_ref().unwrap().cancelled.load(Ordering::SeqCst));
+        assert_eq!(q.current_secondary.lock().unwrap().as_ref().unwrap().pids,[22]);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn previews_and_cancelled_jobs_do_not_trigger_batch_actions() {
+        let mut j=dummy_job("preview",Status::Done);
+        assert!(j.counts_in_batch(false));
+        assert!(!j.counts_in_batch(true));
+        j.preview_clip=true;
+        assert!(!j.counts_in_batch(false));
+        j.preview_clip=false;
+        j.comparison=true;
+        assert!(!j.counts_in_batch(false));
+    }
+
+    #[test]
+    fn multi_trim_without_primary_maps_only_highlights() {
+        let mut j=dummy_job("trim",Status::Done);
+        j.media.duration_ms=Some(60_000);
+        j.settings.trim_enabled=true;
+        j.settings.multi_trim_ranges=vec![
+            crate::settings::TimeRange { start_sec:5.,end_sec:7. },
+            crate::settings::TimeRange { start_sec:20.,end_sec:23. }];
+        assert_eq!(engine::effective_duration_ms(&j.settings,&j.media),Some(5000));
+        assert_eq!(engine::metric_window(&j,1.75),Some((6.75,0.25)));
+        assert_eq!(engine::metric_window(&j,2.),Some((20.,0.6)));
+        assert!(engine::metric_window(&j,5.).is_none());
+    }
+
     fn dummy_job(id: &str, status: Status) -> Job {
         Job {
             id: id.into(),
@@ -4441,7 +4536,7 @@ mod tests {
             error: None,
             note: None,
             log_path: None,
-            output_size: None, verified_output: None, resume_status: None,
+            output_size: None, output_warning: None, verified_output: None, resume_status: None,
             peak_vram_bytes: None,
             comparison: false,
             preview_clip: false,

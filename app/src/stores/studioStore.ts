@@ -1,8 +1,8 @@
+import { readPreference, savePreference } from "../lib/storage";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { computeChainLocal, formatDurationMs, reduceFraction } from "../lib/format";
-import { selectedTensorRtRuntime } from "../lib/backend";
 import { detectBrowserLanguage, resolveUiLanguage } from "../i18n";
 import type {
   AppSettings,
@@ -540,17 +540,8 @@ function makeFallbackProfiles(en: boolean): Profile[] {
   ];
 }
 
-function shouldAutoOpenTrtModal(
-  hw: Hardware,
-  comps: ComponentStatus[],
-  settings: AppSettings,
-): boolean {
-  if (settings.trt_prompt_dismissed) return false;
-  const runtime = selectedTensorRtRuntime(settings.backend);
-  if (!runtime || !comps.some((c) => c.id === runtime && c.state !== "installed")) return false;
-  const { device } = settings;
-  return hw.gpus.some((gpu) => gpu.vendor === "nvidia" &&
-    (!device || device === "auto" || gpu.id === device || String(gpu.index) === device));
+function shouldAutoOpenTrtModal(comps: ComponentStatus[], settings: AppSettings): boolean {
+  return !settings.trt_prompt_dismissed && comps.some(c => c.category === "core" && c.state !== "installed");
 }
 
 function readHashTab(): StudioTab {
@@ -583,9 +574,12 @@ interface StudioState {
   profiles: Profile[];
 
   media: MediaInfo[];
+  excluded: ReadonlySet<string>;
+  setExcluded: (paths: ReadonlySet<string>) => void;
   selectedIdx: number;
   probing: boolean;
   probeErrors: string[];
+  pendingInputs: string[];
 
   render: RenderSettings;
   plans: FilePlanView[];
@@ -627,7 +621,7 @@ interface StudioState {
   resetRenderDefaults: () => void;
   replan: () => Promise<void>;
   enqueue: (startNow: boolean) => Promise<boolean>;
-  enqueueCustom: (renderOverride: RenderSettings, mediaOverride: MediaInfo[], startNow: boolean, previewClip?: boolean) => Promise<boolean>;
+  enqueueCustom: (renderOverride: RenderSettings, mediaOverride: MediaInfo[], startNow: boolean, previewClip?: boolean, signatures?: string[]) => Promise<boolean>;
   trackApproval: TrackApproval | null;
   resolveTrackApproval: (accepted: boolean) => Promise<boolean>;
   toggleQueuePause: () => Promise<void>;
@@ -740,7 +734,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   paths: null,
   freeBytes: null,
   cacheBytes: 0,
-  hardware: {
+  hardware: import.meta.env.PROD ? {gpus: [], encoders: [], error: null} : {
     gpus: [
       {
         index: 0,
@@ -776,8 +770,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     ],
     error: null,
   },
-  models: makeFallbackModels(initialIsEn),
-  rifeModels: makeFallbackRife(initialIsEn),
+  models: import.meta.env.DEV ? makeFallbackModels(initialIsEn) : [],
+  rifeModels: import.meta.env.DEV ? makeFallbackRife(initialIsEn) : [],
   vsdrbaInstalled: false,
   trtEngines: [],
   settings: {
@@ -791,7 +785,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     native_fp8: false,
     trt_prompt_dismissed: false,
     reduced_motion: "system",
-    appearance: "wine",
+    appearance: "graphite",
     render: structuredClone(DEFAULT_RENDER),
     recursive_scan: false,
     keep_logs_days: 30,
@@ -820,12 +814,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     mpv_path: "",
   },
   systemLanguage: initialSysLang,
-  profiles: makeFallbackProfiles(initialIsEn),
+  profiles: import.meta.env.DEV ? makeFallbackProfiles(initialIsEn) : [],
 
   media: [],
+  excluded: new Set(),
+  setExcluded: excluded => set({excluded, enqueueError:null}),
   selectedIdx: 0,
   probing: false,
   probeErrors: [],
+  pendingInputs: [],
 
   render: structuredClone(DEFAULT_RENDER),
   plans: [],
@@ -846,9 +843,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   queue: { jobs: [], running: false, paused: false, stop_after_current: false },
   liveFrames: {},
-  components: makeFallbackComponents(initialIsEn),
+  components: import.meta.env.DEV ? makeFallbackComponents(initialIsEn) : [],
   trtModalOpen: false,
-  analytics: {
+  analytics: import.meta.env.PROD ? {
+    total_jobs_completed: 0, total_frames_processed: 0, total_reused_frames: 0,
+    total_media_seconds: 0, total_render_seconds: 0, total_output_bytes: 0, speedbook: [],
+  } : {
     total_jobs_completed: 14,
     total_frames_processed: 476_644,
     total_reused_frames: 152_810,
@@ -921,10 +921,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         set({ activeTab: readHashTab() });
       });
     }
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       applyHtmlLang(get().settings.language, get().systemLanguage);
       const autoOpen = shouldAutoOpenTrtModal(
-        get().hardware,
         get().components,
         get().settings,
       );
@@ -933,18 +932,15 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     try {
       const payload = await invoke<BootstrapPayload>("bootstrap");
-      if (!localStorage.getItem("aus.workspace")) {
-        localStorage.setItem("aus.workspace", (payload as BootstrapPayload & {existing_setup?:boolean}).existing_setup ? "Studio" : "Smart");
+      if (!readPreference("aus.workspace")) {
+        savePreference("aus.workspace", "Graphite");
       }
       const sysLang = payload.system_language ?? initialSysLang;
       document.documentElement.dataset.reducedMotion = payload.settings.reduced_motion;
-      document.documentElement.dataset.appearance = payload.settings.appearance ?? "wine";
+      document.documentElement.dataset.appearance = payload.settings.appearance ?? "graphite";
       applyHtmlLang(payload.settings.language, sysLang);
-      const autoOpen = shouldAutoOpenTrtModal(
-        payload.hardware,
-        payload.components,
-        payload.settings,
-      );
+      const autoOpen = !payload.paths.error && !payload.queue.running &&
+        shouldAutoOpenTrtModal(payload.components, payload.settings);
       set({
         booting: false,
         bootError: payload.paths.error,
@@ -1060,7 +1056,16 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   probePaths: async (inputs, append = false) => {
     if (!inputs.length) return;
-    if (!isTauriEnv()) {
+    if(isTauriEnv() && get().components.some(c=>c.id==="ffmpeg" && c.state!=="installed")){
+      set(s=>({
+        pendingInputs:append?[...s.pendingInputs,...inputs]:inputs,
+        trtModalOpen:s.trtModalOpen || (!s.settings.trt_prompt_dismissed && !s.queue.running),
+        probeErrors:[],probing:false,
+      }));
+      return;
+    }
+    if(get().pendingInputs.length)set({pendingInputs:[]});
+    if (import.meta.env.DEV && !isTauriEnv()) {
       const demoMedia: MediaInfo = {
         path: inputs[0],
         file_name: "Frieren_EP01_1080p.mkv",
@@ -1115,7 +1120,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
           { index: 3, start_sec: 1325.0, end_sec: 1420.0, title: "ED & Preview", role: "ED" },
         ],
       };
-      set({ media: [demoMedia], selectedIdx: 0, probing: false, probeErrors: [] });
+      set({ media: [demoMedia], excluded:new Set(), selectedIdx: 0, probing: false, probeErrors: [] });
       return;
     }
     set({ probing: true, probeErrors: [], enqueueError: null });
@@ -1126,11 +1131,18 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       const existing = append ? get().media : [];
       const seen = new Set(existing.map((m) => m.path.toLowerCase()));
-      const merged = [...existing, ...res.media.filter((m) => !seen.has(m.path.toLowerCase()))];
+      const merged = [...existing];
+      for (const m of res.media) {
+        const key=m.path.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(m);
+      }
 
       const ordered=merged.length>1 && merged.every(m=>!m.is_image&&!m.is_sequence&&!m.is_cbz) ? episodeOrder(merged) : merged;
       set({
         media: ordered,
+        excluded: append ? get().excluded : new Set(),
         selectedIdx: append ? Math.max(0,ordered.indexOf(existing[get().selectedIdx])) : 0,
         probing: false,
         probeErrors: res.errors,
@@ -1143,7 +1155,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   probeSequenceFolder: async (folderPath, fps) => {
     const seqFps = Math.max(1, Math.round(fps ?? get().render.sequence_fps ?? 24));
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       const demoSeq: MediaInfo = {
         path: folderPath,
         file_name: "Sakuga_Cut_042_seq (144 frames)",
@@ -1179,7 +1191,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         data_streams: 0,
         chapters: 0,
       };
-      set({ media: [demoSeq], selectedIdx: 0, probing: false, probeErrors: [] });
+      set({ media: [demoSeq], excluded:new Set(), selectedIdx: 0, probing: false, probeErrors: [] });
       return;
     }
     set({ probing: true, probeErrors: [], enqueueError: null });
@@ -1190,6 +1202,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
       });
       set({
         media: [m],
+        excluded:new Set(),
         selectedIdx: 0,
         probing: false,
         probeErrors: [],
@@ -1204,7 +1217,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     if (isTauriEnv()) {
       void invoke("close_preview").catch(() => {});
     }
-    set({ media: [], selectedIdx: 0, plans: [], quickPlan: null, planning: false, probeErrors: [], enqueueError: null });
+    set({ media: [], pendingInputs:[], excluded:new Set(), selectedIdx: 0, plans: [], quickPlan: null, planning: false, probeErrors: [], enqueueError: null });
   },
 
   sortEpisodes: () => {
@@ -1221,7 +1234,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }
     set({
       media: next,
-      selectedIdx: Math.max(0, Math.min(get().selectedIdx, next.length - 1)),
+      excluded:new Set(next.filter(m=>get().excluded.has(m.path)).map(m=>m.path)),
+      selectedIdx: Math.max(0, Math.min(get().selectedIdx - Number(idx < get().selectedIdx), next.length - 1)),
     });
     void get().replan();
   },
@@ -1296,9 +1310,9 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     return get().enqueueCustom(render, media, startNow);
   },
 
-  enqueueCustom: async (render, media, startNow, previewClip = false) => {
+  enqueueCustom: async (render, media, startNow, previewClip = false, signatures) => {
     if (!media.length) return false;
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       const en = resolveUiLanguage(get().settings.language, get().systemLanguage) === "en";
       const demoJobs: Job[] = media.map((m, idx) => {
         const sw = m.video?.width ?? 1920;
@@ -1441,7 +1455,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
         media,
         startNow,
         previewClip,
-        signatures: !previewClip && render===get().render && media===get().media ? get().plans.map(p=>p.signature) : null,
+        signatures: signatures ?? (!previewClip && render===get().render && media===get().media ? get().plans.map(p=>p.signature) : null),
       });
       if (result.status === "approval_required") {
         set({ trackApproval: { token: result.token, files: result.files, startNow } });
@@ -1477,7 +1491,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   toggleQueuePause: async () => {
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       set((st) => {
         const nextPaused = !st.queue.paused;
         return {
@@ -1514,7 +1528,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     applyHtmlLang(merged.language, get().systemLanguage);
     set({ settings: merged });
 
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       if (prevLang !== nextLang) {
         const en = nextLang === "en";
         const customProfiles = get().profiles.filter((p) => !p.builtin);
@@ -1548,7 +1562,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   saveProfile: async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       const existing = get().profiles.filter(
         (p) => p.builtin || p.name.toLowerCase() !== trimmed.toLowerCase(),
       );
@@ -1565,7 +1579,7 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   },
 
   deleteProfile: async (name) => {
-    if (!isTauriEnv()) {
+    if (import.meta.env.DEV && !isTauriEnv()) {
       set({
         profiles: get().profiles.filter((p) => p.builtin || p.name.toLowerCase() !== name.toLowerCase()),
       });

@@ -467,7 +467,7 @@ pub fn install_custom_onnx(
         let clean_stem: String = raw_stem
             .chars()
             .map(|c| {
-                if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') {
+                if c.is_alphanumeric() || matches!(c, '_' | '-' | '.') {
                     c
                 } else {
                     '_'
@@ -479,11 +479,26 @@ pub fn install_custom_onnx(
         } else {
             clean_stem
         };
-        let file_name = format!("{stem}.onnx");
-        let dst = custom_dir.join(&file_name);
-        if !src.as_os_str().eq_ignore_ascii_case(dst.as_os_str()) {
-            std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
-        }
+        let mut index = 1u32;
+        let (stem, file_name, dst) = loop {
+            let name = if index == 1 { stem.clone() } else { format!("{stem}_{index}") };
+            let file = format!("{name}.onnx");
+            let path = custom_dir.join(&file);
+            if !src.as_os_str().eq_ignore_ascii_case(path.as_os_str()) {
+                let mut input = std::fs::File::open(&src).map_err(|e| e.to_string())?;
+                let mut output = match std::fs::File::create_new(&path) {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => { index += 1; continue; }
+                    Err(e) => return Err(e.to_string()),
+                };
+                if let Err(e) = std::io::copy(&mut input, &mut output) {
+                    drop(output);
+                    let _ = std::fs::remove_file(path);
+                    return Err(e.to_string());
+                }
+            }
+            break (name, file, path);
+        };
         let scale = detect_onnx_scale(&stem, &dst);
         let (precision, ir_version) = detect_onnx_precision(&stem, &dst);
         reports.push(OnnxModelReport {
@@ -689,4 +704,20 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+    #[test]
+    fn custom_names_never_overwrite() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let names = ["мир", "кот", "мир"].map(|n| {
+            let file = dir.join(format!("{n}.onnx"));
+            let mut data = vec![8,9,18,7];
+            data.resize(84,0);
+            std::fs::write(&file,data).unwrap();
+            file.to_string_lossy().into_owned()
+        });
+        let result=install_custom_onnx(&dir,&names,true).unwrap();
+        assert_eq!(result.iter().map(|r| &r.id).collect::<std::collections::HashSet<_>>().len(),3);
+        let _=std::fs::remove_dir_all(dir);
+    }
+
 }

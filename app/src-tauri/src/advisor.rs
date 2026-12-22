@@ -509,7 +509,7 @@ pub fn export_comparison_video(
         return Err(pl.errors.join("; "));
     }
 
-    let _ = std::fs::write(&conf_path, engine::conf_ini(&cmp_render, app_settings, &sub_media, &pl.backend));
+    let _ = std::fs::write(&conf_path, engine::conf_ini(&cmp_render, app_settings, &sub_media, &pl.backend, pl.native_fp8));
     let inv = engine::aji_args(
         &cmp_render,
         app_settings,
@@ -685,19 +685,25 @@ fn measure_pair_ssim_psnr(
     out_h: i64,
     seek_sec: f64,
     is_image: bool,
+    job: &crate::jobs::Job,
 ) -> (Option<f64>, Option<f64>) {
     if !ffmpeg.is_file() || !src_path.is_file() || !out_path.is_file() || out_w < 16 || out_h < 16 {
         return (None, None);
     }
     let mut cmd = proc::std_command(ffmpeg);
     cmd.args(["-hide_banner", "-nostats"]);
-    if !is_image && seek_sec > 0.2 {
-        cmd.args(["-ss", &format!("{seek_sec:.2}")]);
+    let mut sync = String::new();
+    if !is_image {
+        let Some((start, len)) = crate::engine::metric_window(job, seek_sec) else { return (None,None); };
+        sync = format!("fps={},", crate::engine::metric_fps(&job.media));
+        cmd.args(["-ss", &format!("{seek_sec:.6}"), "-t", &format!("{len:.6}"), "-i",
+            &out_path.to_string_lossy(), "-ss", &format!("{start:.6}"), "-t", &format!("{len:.6}")]);
+    } else {
+        cmd.args(["-i", &out_path.to_string_lossy()]);
     }
-    cmd.args(["-i", &out_path.to_string_lossy()]);
-    if !is_image && seek_sec > 0.2 {
-        cmd.args(["-ss", &format!("{seek_sec:.2}")]);
-    }
+    let crop = job.media.video.as_ref()
+        .and_then(|v| crate::engine::effective_crop_rect(&job.settings,v.width,v.height))
+        .map(|(w,h,x,y)| format!("crop={w}:{h}:{x}:{y},")).unwrap_or_default();
     cmd.args([
         "-i",
         &src_path.to_string_lossy(),
@@ -705,15 +711,15 @@ fn measure_pair_ssim_psnr(
         if is_image { "1" } else { "12" },
         "-filter_complex",
         &format!(
-            "[0:v]scale={out_w}:{out_h}:flags=lanczos,format=yuv420p,split[o1][o2];\
-             [1:v]scale={out_w}:{out_h}:flags=lanczos,format=yuv420p,split[s1][s2];\
+            "[0:v]setpts=PTS-STARTPTS,{sync}scale={out_w}:{out_h}:flags=lanczos,format=yuv420p,split[o1][o2];\
+             [1:v]{crop}setpts=PTS-STARTPTS,{sync}scale={out_w}:{out_h}:flags=lanczos,format=yuv420p,split[s1][s2];\
              [o1][s1]ssim;[o2][s2]psnr"
         ),
         "-f",
         "null",
         "-",
     ]);
-    if let Ok(res) = cmd.output() {
+    if let Some(res) = cmd.output().ok().filter(|o| o.status.success()) {
         parse_ssim_psnr_stderr(&String::from_utf8_lossy(&res.stderr))
     } else {
         (None, None)
@@ -721,6 +727,7 @@ fn measure_pair_ssim_psnr(
 }
 
 pub fn inspect_job_output(
+    job: &crate::jobs::Job,
     ffprobe: &Path,
     src_path: &Path,
     out_path: &Path,
@@ -735,7 +742,7 @@ pub fn inspect_job_output(
 
     if out_m.is_image {
         let (ssim_score, psnr_db) = if !out_m.is_cbz {
-            measure_pair_ssim_psnr(&ffmpeg, src_path, out_path, ow, oh, 0.0, true)
+            measure_pair_ssim_psnr(&ffmpeg, src_path, out_path, ow, oh, 0.0, true, job)
         } else {
             (None, None)
         };
@@ -861,13 +868,9 @@ pub fn inspect_job_output(
             .join(", ")
     };
 
-    let same_dur = src_path.is_file()
-        && probe::probe(ffprobe, src_path, en)
-            .ok()
-            .and_then(|sm| sm.duration_ms)
-            .is_some_and(|sd| ((sd as f64 / 1000.0) - dur_s).abs() < 3.0);
-    let (ssim_score, psnr_db) = if same_dur {
-        measure_pair_ssim_psnr(&ffmpeg, src_path, out_path, ow, oh, dur_s * 0.35, false)
+    let expected = crate::engine::effective_duration_ms(&job.settings, &job.media);
+    let (ssim_score, psnr_db) = if expected.is_some_and(|ms| (ms as f64 / 1000.0 - dur_s).abs() < 3.0) {
+        measure_pair_ssim_psnr(&ffmpeg, src_path, out_path, ow, oh, dur_s * 0.35, false, job)
     } else {
         (None, None)
     };
@@ -1038,6 +1041,7 @@ pub fn process_scene_cuts(
         .map_err(|e| e.to_string())?;
 
     let stderr = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() { return Err(stderr.into_owned()); }
     let mut cuts: Vec<f64> = vec![0.0];
     for line in stderr.lines() {
         if let Some(pos) = line.find("lavfi.scd.time:") {
@@ -1071,21 +1075,21 @@ pub fn process_scene_cuts(
     for (i, &(a, b)) in ranges.iter().enumerate() {
         csv.push_str(&format!("{},{a:.3},{b:.3},{:.3}\n", i + 1, b - a));
     }
-    let _ = atomic_write(&parent.join(format!("{stem}.scenes.csv")), csv.as_bytes());
+    atomic_write(&parent.join(format!("{stem}.scenes.csv")), csv.as_bytes()).map_err(|e| e.to_string())?;
     let edl = format_cmx3600_edl(stem, &ranges, fps.max(23.976));
-    let _ = atomic_write(&parent.join(format!("{stem}.edl")), edl.as_bytes());
+    atomic_write(&parent.join(format!("{stem}.edl")), edl.as_bytes()).map_err(|e| e.to_string())?;
 
     if mode == "clips" {
         let shots_dir = parent.join(format!("{stem}_scenes"));
         let _ = std::fs::create_dir_all(&shots_dir);
         for (i, &(a, b)) in ranges.iter().enumerate().take(200) {
             let shot_out = shots_dir.join(format!("shot_{:03}.{ext}", i + 1));
-            let _ = proc::std_command(ffmpeg)
+            let result = proc::std_command(ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
                     "error",
-                    "-y",
+                    "-n",
                     "-ss",
                     &format!("{a:.3}"),
                     "-t",
@@ -1098,7 +1102,8 @@ pub fn process_scene_cuts(
                     "make_zero",
                     &shot_out.to_string_lossy(),
                 ])
-                .output();
+                .output().map_err(|e| e.to_string())?;
+            if !result.status.success() { return Err(String::from_utf8_lossy(&result.stderr).into_owned()); }
         }
     }
 

@@ -27,20 +27,21 @@ import type {
   SourceAdvice,
   TimeRange,
 } from "../types";
-import coast from "../assets/coast.png";
 import { MediaCover } from "./MediaCover";
+import { Graphite } from "./Graphite";
 
 const VIDEO_EXTENSIONS = [
   "mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts", "wmv", "flv", "mpg", "mpeg", "vob", "ogv",
 ];
 const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "cbz"];
 
-export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()=>void}) {
+export function SourceSection({onReview,graphite=false,onAdvanced}:{graphite?:boolean;onAdvanced?:()=>void;onReview:()=>void}) {
   const { isEn, tr } = useI18n();
   const media = useStudioStore((s) => s.media);
   const selectedIdx = useStudioStore((s) => s.selectedIdx);
   const probing = useStudioStore((s) => s.probing);
   const probeErrors = useStudioStore((s) => s.probeErrors);
+  const pendingInputs = useStudioStore(s=>s.pendingInputs);
   const plans = useStudioStore((s) => s.plans);
   const planning = useStudioStore((s) => s.planning);
   const quickPlan = useStudioStore((s) => s.quickPlan);
@@ -87,9 +88,11 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
 
   useEffect(() => {
     if (!isTauriEnv()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     void getCurrentWebview()
       .onDragDropEvent((event) => {
+        if (disposed) return;
         if (event.payload.type === "over" || event.payload.type === "enter") {
           setDragActive(true);
         } else if (event.payload.type === "leave") {
@@ -97,17 +100,19 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
         } else if (event.payload.type === "drop") {
           setDragActive(false);
           if (event.payload.paths.length > 0) {
-            void probePaths(event.payload.paths, media.length > 0);
+            const store = useStudioStore.getState();
+            void store.probePaths(event.payload.paths, store.media.length > 0);
           }
         }
       })
       .then((fn) => {
-        unlisten = fn;
+        if (disposed) fn(); else unlisten = fn;
       });
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
-  }, [probePaths, media.length]);
+  }, []);
 
   const pickFiles = useCallback(
     async (append: boolean) => {
@@ -356,11 +361,8 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
 
   const running = useStudioStore(s=>s.queue.running);
   useEffect(() => {
-    if (running) { cancelAnalysis(); setAdvising(false); return; }
-    if (!smart || !active?.video || active.is_sequence || active.is_image || probing) return;
-    const timer = setTimeout(()=>void handleAnalyzeSource(),450);
-    return () => clearTimeout(timer);
-  },[active,smart,media.length,running,probing]);
+    if (running) { cancelAnalysis(); setAdvising(false); }
+  },[running]);
 
   const compatibleBatch=!!active?.video && media.every(m=>{
     const v=m.video, ref=active.video!;
@@ -495,44 +497,11 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
       <button type="button" className="btn btn-ghost" onClick={() => void pickSequence()}><StudioIcon name="sequence" />{tr("Секвенция кадров", "Image sequence")}</button>
     </div>
   );
-  if (smart && active) return <section className="panel smart-source">
-    <div className="smart-identity">
-      <div><h2 title={active.path}>{active.file_name}</h2>
-        <span className="field-hint">{active.video && `${active.video.width} × ${active.video.height}  /  `}{formatBytes(active.size_bytes,isEn)}</span>
-      </div>
-      <button type="button" className="btn btn-ghost" onClick={()=>void pickFiles(true)}>{tr("Добавить","Add")}</button>
-      <button type="button" className="btn btn-ghost" onClick={()=>void pickFiles(false)}>{tr("Заменить","Replace")}</button>
-      <button type="button" className="btn btn-ghost" onClick={clearMedia}>{tr("Очистить","Clear")}</button>
-    </div>
-    {media.length>1 && <div className="smart-batch">{media.map((m,i)=><button key={m.path} type="button" className="btn btn-ghost" aria-pressed={i===selectedIdx} onClick={()=>setSelectedIdx(i)}>{m.file_name}</button>)}</div>}
-    <Season/>
-    <div className="smart-stage">
-      <button type="button" className="smart-frame" onClick={onReview}>{isTauriEnv()? <MediaCover media={active} large/> : <img src={coast} className="smart-sample" alt=""/>}
-        <span><StudioIcon name="render"/>{tr("Сравнить до и после","Compare before and after")}</span>
-      </button>
-      <div className="smart-target">
-        <h3>{tr("Размер результата","Output size")}</h3>
-        {(["source","model"] as const).map(size=><button type="button" className="smart-choice" key={size}
-          aria-pressed={render.final_size.mode===size && render.upscale_enabled}
-          onClick={()=>updateRender({upscale_enabled:true,final_size:{mode:size}})}>
-          <i className="size-diagram" aria-hidden="true" data-scale={size==="source"?"original":"double"}/>
-          <span>{size==="source"?tr("Сохранить размер","Original size"):tr("Увеличить","Upscale")}
-          <small>{size==="source"?tr("Обработка в исходном размере","Finish at original dimensions"):tr("По масштабу модели","Use model scale")}</small></span>
-        </button>)}
-        {(!render.upscale_enabled || !["source","model"].includes(render.final_size.mode)) && <span className="field-hint">{tr("Свой профиль из Studio","Custom Studio settings")}</span>}
-        {!active.is_image && !active.is_cbz && <>
-          <label className="check-row"><input type="checkbox" role="switch" className="switch-control" checked={render.rife.enabled}
-            onChange={e=>updateRender({rife:{...render.rife,enabled:e.target.checked}})}/>{tr("Плавное движение","Smooth motion")}</label>
-          <label className="check-row"><input type="checkbox" role="switch" className="switch-control" checked={render.chunked_resume}
-            onChange={e=>updateRender({chunked_resume:e.target.checked})}/>{tr("Сохранять сегменты","Save checkpoints")}</label>
-        </>}
-      </div>
-    </div>
+  if(graphite && active) return <>
+    <Graphite active={active} add={()=>void pickFiles(true)} folder={()=>void pickFolder()}
+      onReview={onReview} onAdvanced={onAdvanced??onReview}/>
     {probeErrors.map((err,i)=><p key={i} role="alert">{String(err)}</p>)}
-    {advisor}
-    <Laboratory key={active.path} media={active} onReview={onReview}/>
-    {!advising && !advice && !active.is_sequence && !active.is_cbz && <button disabled={running} className="btn btn-secondary" type="button" onClick={()=>void handleAnalyzeSource()}>{tr("Умная диагностика","Smart Advisor")}</button>}
-  </section>;
+  </>;
   return (
     <section className="panel source-screen" aria-labelledby="sec-source-title">
       <div className="panel-head" hidden={media.length === 0}>
@@ -614,6 +583,11 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
           </div>
         )}
 
+        {pendingInputs.length>0 && <div className="notice" role="status">
+          <span>{tr("После установки FFmpeg студия откроет выбранные файлы.","Studio will open your selection after FFmpeg is installed.")}</span>
+          <button type="button" className="btn btn-secondary" onClick={()=>useStudioStore.getState().setTrtModalOpen(true)}>{tr("Установить пакеты","Install packages")}</button>
+          <button type="button" className="btn btn-ghost" onClick={()=>useStudioStore.setState({pendingInputs:[]})}>{tr("Отменить","Cancel")}</button>
+        </div>}
         {probeErrors.map((err, idx) => (
           <div key={idx} className="notice notice-error" role="alert">
             <span>{err}</span>
@@ -650,7 +624,7 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
           </div>
         )}
 
-        {!probing && !media.length && <><ProjectShelf/><RecentProjects/><Walkthrough/></>}
+        {!probing && !media.length && <><ProjectShelf/><RecentProjects/><Walkthrough onOpen={()=>void pickFiles(false)}/></>}
         {active&&<Laboratory key={active.path} media={active} onReview={onReview}/>}
         <Season/>
         {!probing && media.length > 1 && (
@@ -1123,8 +1097,8 @@ export function SourceSection({smart=false,onReview}:{smart?:boolean;onReview:()
                   disabled={extractingOpEd}
                   onClick={() => void handleExtractOpEd()}
                   title={tr(
-                    "Извлечь главы OP и ED в отдельные файлы без перекодирования",
-                    "Extract OP and ED chapters as standalone lossless clips",
+                    "Извлечь OP и ED без перекодирования. Начало по ключевому кадру, границы приблизительные",
+                    "Copy OP and ED without re-encoding. Cuts start at keyframes and are approximate",
                   )}
                 >
                   {extractingOpEd

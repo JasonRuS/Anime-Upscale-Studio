@@ -15,18 +15,25 @@ targets = {}
 
 
 def register(name, url, digest, size=0):
-    assert re.fullmatch('[a-fA-F0-9]{64}', digest) and url.startswith('https://')
+    if not re.fullmatch('[a-fA-F0-9]{64}', digest) or not url.startswith('https://'):
+        raise ValueError(f'Invalid download entry: {name}')
     if url in targets:
-        assert targets[url]['expected'] == digest.lower()
+        if targets[url]['expected'] != digest.lower():
+            raise ValueError(f'Conflicting hashes: {name}')
         return
     targets[url] = dict(name=name, url=url, expected=digest.lower(), size=size)
 
 
-source = (root / 'src-tauri/src/components.rs').read_text('utf-8')
-for block in re.findall(r'(?:asset|name): "[^"]+",\s*url: "https://[^}]+', source):
-    name, url, digest = re.findall(r'"([^"]+)"', block)[:3]
-    register(name, url, digest, int(re.search(r'\bbytes: ([\d_]+)', block)[1]))
-assert len(targets) == source.count('url: "https://')
+catalog = subprocess.run(
+    ['cargo', 'test', '--offline', '--locked', '--quiet', 'export_download_catalog',
+     '--', '--ignored', '--nocapture'], cwd=root / 'src-tauri', check=True,
+    stdout=subprocess.PIPE, encoding='utf-8')
+[manifest] = [line.removeprefix('AUS_CATALOG=') for line in catalog.stdout.splitlines()
+              if line.startswith('AUS_CATALOG=')]
+for row in json.loads(manifest):
+    register(*row)
+if not targets:
+    raise ValueError('Empty component catalog')
 for pack in json.loads((resources / 'packs-windows-x64.json').read_text('utf-8-sig'))['packs']:
     register(pack['asset'], pack['url'], pack['sha256'], pack['bytes'])
 for line in (resources / 'vsdrba-requirements.txt').read_text('utf-8').splitlines():
@@ -66,7 +73,11 @@ folder = root / 'qa' / 'download-audit'
 folder.mkdir(parents=True, exist_ok=True)
 parser = argparse.ArgumentParser()
 parser.add_argument('--retry-failed', action='store_true')
+parser.add_argument('--list-only', action='store_true', help='Validate the local catalog without downloading')
 args = parser.parse_args()
+if args.list_only:
+    print(len(targets), 'unique URLs (offline)')
+    raise SystemExit(0)
 output = folder / 'results.jsonl'
 if args.retry_failed:
     failed = {r['url'] for r in map(json.loads, output.read_text('utf-8').splitlines()) if not r['ok']}

@@ -350,7 +350,7 @@ export function FramesSection() {
                     }
                   />
                   <span>
-                    {tr("Улучшенный детектор смены сцен (v0.33)", "Enhanced scene-cut detector (v0.33)")}
+                    {tr("Улучшенный детектор смены сцен", "Enhanced scene-cut detector")}
                   </span>
                 </label>
               </div>

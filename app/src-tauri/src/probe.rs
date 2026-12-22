@@ -302,9 +302,17 @@ fn parse(v: &Value, file: &Path, en: bool) -> Result<MediaInfo, String> {
             }
             "audio" => {
                 let ch = st.get("channels").and_then(|x| x.as_u64()).map(|x| x as u32);
-                let br = n_str::<u64>(st, "bit_rate").unwrap_or_else(|| {
-                    (ch.unwrap_or(2) as u64) * 128_000
-                });
+                let br = n_str::<u64>(st, "bit_rate").filter(|&v| v > 0)
+                    .or_else(|| tag("BPS").and_then(|v| v.parse::<u64>().ok()).filter(|&v| v > 0))
+                    .unwrap_or_else(|| {
+                        let channels = u64::from(ch.unwrap_or(2)).clamp(1,64);
+                        if !codec.starts_with("pcm_") && codec != "flac" { return channels * 128_000; }
+                        let bits = ["bits_per_raw_sample","bits_per_sample"].iter()
+                            .filter_map(|k| n_str::<u64>(st,k)).find(|&v| v>0).unwrap_or(16).min(64);
+                        let rate = n_str::<u64>(st,"sample_rate").unwrap_or(48000).clamp(1,768000);
+                        let pcm = channels * rate * bits;
+                        if codec == "flac" { pcm * 2 / 3 } else { pcm }
+                    });
                 audio_bps_sum += br;
                 audio.push(TrackInfo {
                     index,

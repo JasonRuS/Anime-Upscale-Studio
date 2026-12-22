@@ -1,14 +1,15 @@
+import { readPreference, writePreference, savePreference, checkBackground } from "../lib/storage";
 import {useEffect,useRef,useState} from "react";
 import type {GpuTelemetry} from "../types";
 import {useI18n} from "../i18n";
 
 export function DeskSettings(){
   const {tr}=useI18n();
-  const [palette,setPalette]=useState(localStorage.getItem("desk.palette")||"default");
-  const [image,setImage]=useState(localStorage.getItem("desk.image")||"coast");
+  const [palette,setPalette]=useState(readPreference("desk.palette")||"default");
+  const [image,setImage]=useState(readPreference("desk.image")||"coast");
   const [error,setError]=useState(false);
   function choose(key:"palette"|"image",value:string){
-    localStorage.setItem("desk."+key,value);
+    savePreference("desk."+key,value);
     if(key==="image")setImage(value);else setPalette(value);
     applyDesk();
   }
@@ -20,7 +21,10 @@ export function DeskSettings(){
       canvas.width=bitmap.width*factor;canvas.height=bitmap.height*factor;
       canvas.getContext("2d")!.drawImage(bitmap,0,0,canvas.width,canvas.height);
       bitmap.close();
-      localStorage.setItem("desk.custom",canvas.toDataURL("image/webp",.9));
+      let url=canvas.toDataURL("image/webp",.9);
+      if(url.length>750_000)url=canvas.toDataURL("image/webp",.65);
+      checkBackground(url);
+      writePreference("desk.custom",url);
       choose("image","custom");setError(false);
     }catch{setError(true)}
   }
@@ -30,7 +34,7 @@ export function DeskSettings(){
       <button key={v} type="button" className="seg-btn" data-active={palette===v} aria-pressed={palette===v} onClick={()=>choose("palette",v)}>{label}</button>)}</div>
     <strong>{tr("Фон импорта","Import background")}</strong>
     <div className="seg-row">{[["coast",tr("Побережье","Coast")],["plain",tr("Без рисунка","Plain")]].map(([v,label])=>
-      <button key={v} type="button" className="seg-btn" data-active={image===v} aria-pressed={image===v} onClick={()=>{localStorage.removeItem("desk.custom");choose("image",v)}}>{label}</button>)}
+      <button key={v} type="button" className="seg-btn" data-active={image===v} aria-pressed={image===v} onClick={()=>{try{writePreference("desk.custom",null);choose("image",v)}catch{setError(true)}}}>{label}</button>)}
       <label className="btn btn-secondary btn-sm desk-upload">{tr("Свой рисунок","Choose image")}
         <input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{const f=e.target.files?.[0];if(f)void load(f);e.target.value=""}}/>
       </label>
@@ -41,12 +45,13 @@ export function DeskSettings(){
 
 export function applyDesk(){
   const root=document.documentElement;
-  root.dataset.light=localStorage.getItem("desk.light")||"false";
-  root.dataset.side=localStorage.getItem("desk.side")||"right";
-  root.dataset.palette=localStorage.getItem("desk.palette")||"default";
-  const image=localStorage.getItem("desk.image");
+  root.dataset.light=readPreference("desk.light")||"false";
+  root.dataset.solid=readPreference("desk.solid")||"false";
+  root.dataset.side=readPreference("desk.side")||"right";
+  root.dataset.palette=readPreference("desk.palette")||"default";
+  const image=readPreference("desk.image");
   root.dataset.art=image||"coast";
-  const url=localStorage.getItem("desk.custom");
+  const url=readPreference("desk.custom");
   if(image==="plain")root.style.setProperty("--desk-art","none");
   else if(image==="custom"&&url?.startsWith("data:image/"))root.style.setProperty("--desk-art","url("+url+")");
   else root.style.removeProperty("--desk-art");
@@ -55,11 +60,11 @@ export function applyDesk(){
 export function Splitter(){
   const {tr}=useI18n();
   const clamp=(n:number)=>Math.min(450,Math.max(270,n));
-  const [width,setWidth]=useState(()=>clamp(Number(localStorage.getItem("desk.width"))||310));
+  const [width,setWidth]=useState(()=>clamp(Number(readPreference("desk.width"))||310));
   const start=useRef([0,0]);
   useEffect(()=>{
     document.documentElement.style.setProperty("--inspector",width+"px");
-    localStorage.setItem("desk.width",String(width));
+    savePreference("desk.width",String(width));
   },[width]);
   return <div className="desk-splitter" role="separator" aria-label={tr("Ширина сводки","Summary width")}
     aria-valuemin={270} aria-valuemax={450} aria-valuenow={width} aria-orientation="vertical" tabIndex={0}

@@ -1,5 +1,7 @@
 import { resumeLabel } from "../lib/resume";
-import { useMemo, useState, useLayoutEffect, useRef } from "react";
+import { useMemo, useState, useLayoutEffect, useRef, useEffect } from "react";
+import {invoke} from "@tauri-apps/api/core";
+import type {FilePlanView} from "../types";
 import { GlassDialog } from "./GlassDialog";
 import { PathLabel } from "./PathLabel";
 import { ExportTracks } from "./ExportTracks";
@@ -38,17 +40,38 @@ function heldModeText(mode: string, en: boolean): string {
   }
 }
 
-export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
-  smart?: boolean;
+export function SummaryPanel({ step, onEdit, onIssue, graphite=false }: {
+  graphite?: boolean;
   step: number;
   onEdit: (step: number) => void;
   onIssue: (target: PlanTarget, input?: string) => void;
 }) {
   const { isEn, tr } = useI18n();
-  const media = useStudioStore((s) => s.media);
-  const selectedIdx = useStudioStore((s) => s.selectedIdx);
+  const all = useStudioStore((s) => s.media);
+  const excluded = useStudioStore(s=>s.excluded);
+  const setExcluded = useStudioStore(s=>s.setExcluded);
+  const media = useMemo(()=>excluded.size ? all.filter(m=>!excluded.has(m.path)) : all,[all,excluded]);
+  const selected = useStudioStore(s=>s.media[s.selectedIdx]);
+  const selectedIdx = Math.max(0,media.indexOf(selected));
   const render = useStudioStore((s) => s.render);
-  const plans = useStudioStore((s) => s.plans);
+  const fullPlans = useStudioStore((s) => s.plans);
+  const pending = useStudioStore(s=>s.planning);
+  const [expanded,setExpanded]=useState(false);
+  // Output reservations, free space and signatures depend on the exact ordered batch.
+  const subset=useMemo(()=>media!==all && media.length && isTauriEnv() && !pending
+    ? {render,media,fullPlans} : null,[media,all,render,fullPlans,pending]);
+  const [result,setResult]=useState<{request:typeof subset;plans:FilePlanView[];error?:string}>();
+  useEffect(()=>{
+    if(!subset)return;
+    let active=true;
+    const timer=setTimeout(()=>{
+      void invoke<FilePlanView[]>("plan_render",{render:subset.render,media:subset.media})
+        .then(plans=>{if(active)setResult({request:subset,plans})})
+        .catch(e=>{if(active)setResult({request:subset,plans:[],error:String(e)})});
+    },120);
+    return ()=>{active=false;clearTimeout(timer)};
+  },[subset]);
+  const plans = media===all ? fullPlans : subset && result?.request===subset ? result.plans : [];
   const models = useStudioStore((s) => s.models);
   const rifeModels = useStudioStore((s) => s.rifeModels);
   const settings = useStudioStore((s) => s.settings);
@@ -57,7 +80,7 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
   const enqueueError = useStudioStore((s) => s.enqueueError);
   const skippedNotice = useStudioStore((s) => s.skippedNotice);
   const clearSkippedNotice = useStudioStore((s) => s.clearSkippedNotice);
-  const enqueue = useStudioStore((s) => s.enqueue);
+  const enqueueCustom = useStudioStore((s) => s.enqueueCustom);
   const approval = useStudioStore((s) => s.trackApproval);
   const resolveTrackApproval = useStudioStore((s) => s.resolveTrackApproval);
   const replan = useStudioStore((s) => s.replan);
@@ -72,7 +95,9 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
   const activeMedia = media[selectedIdx] ?? null;
   const { color_profile: colorProfile, lut_path: lutPath } = render.mastering;
   const usesLut = colorProfile === "custom_cube" ? lutPath.trim().length > 0 : colorProfile !== "off";
-  const { activePlan, chain: chainCalc, width: srcW, height: srcH, planning, fpsNum, fpsDen, skipsRife } = useRenderResult();
+  const { activePlan, chain: chainCalc, width: srcW, height: srcH, planning, fpsNum, fpsDen, skipsRife } = useRenderResult(media===all?undefined:{
+    media:media[selectedIdx],plan:plans[selectedIdx],planning:pending||Boolean(subset&&result?.request!==subset)
+  });
   const incompletePlan = isTauriEnv() && media.length > 0 &&
     (plans.length !== media.length || plans.some((p, index) => p.input !== media[index]?.path));
 
@@ -257,7 +282,7 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
     setSubmitting(true);
     setQueuedFlash(false);
     try {
-      if (await enqueue(startNow) && !startNow) setQueuedFlash(true);
+      if (await enqueueCustom(render,media,startNow,false,plans.map(p=>p.signature)) && !startNow) setQueuedFlash(true);
     } finally {
       setSubmitting(false);
     }
@@ -271,6 +296,12 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
     }
   };
   const blocked = media.length === 0 || issues.some((issue) => issue.blocking) || incompletePlan || planning || probing || submitting || Boolean(approval);
+  const rejected=new Set(plans.filter(p=>p.plan.issues.some(i=>i.blocking)).map(p=>p.input));
+  const showSummary=!graphite||expanded;
+  useEffect(()=>{
+    if(graphite && (enqueueError||skippedNotice||queuedFlash||(!planning && (incompletePlan||rejected.size))))
+      setExpanded(true);
+  },[graphite,enqueueError,skippedNotice,queuedFlash,planning,incompletePlan,rejected.size]);
   const upscaleStage = { name: tr("Апскейл", "Upscale"), enabled: render.upscale_enabled };
   const interpolationStage = { name: tr("Интерполяция", "Interpolation"),
     enabled: render.rife.enabled && !skipsRife && !activeMedia?.is_image && !activeMedia?.is_cbz };
@@ -286,7 +317,7 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
 
   return (
     <>
-    <aside ref={rail} tabIndex={0}
+    <aside ref={rail} tabIndex={0} hidden={!showSummary}
       className="summary-aside"
       aria-label={tr("Сводка задания и запуск", "Job summary & launch")}
     >
@@ -310,6 +341,16 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
           )}
         </div>
 
+        {excluded.size>0 && <div className="panel-body">{tr("Выбрано","Selected")} {media.length} / {all.length}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={()=>setExcluded(new Set())}>{tr("Выбрать все","Select all")}</button></div>}
+        {!planning && rejected.size>0 && rejected.size<media.length && <div className="panel-body">
+          <button type="button" className="btn btn-secondary" onClick={()=>setExcluded(new Set([...excluded,...rejected]))}>
+            {tr("Оставить только готовые","Keep ready files only")} · {media.length-rejected.size}
+          </button></div>}
+        {media.length>1 && <div className="panel-body"><strong>{activeMedia?.file_name}</strong>
+          <details><summary>{tr("Файлы на выходе","Output files")} · {plans.length}</summary>
+            {plans.map(p=><p key={p.input}>{p.file_name} → {p.output} · {p.plan.chain.final_w}×{p.plan.chain.final_h}</p>)}
+          </details></div>}
         <div className="summary-hero summary-output">
           <div>
             <div className="summary-hero-sub">
@@ -403,7 +444,6 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
               <dd>≈ {formatBytes(activePlan.temp_estimate,isEn)}{activePlan.temp_free != null && " / "+formatBytes(activePlan.temp_free,isEn)}</dd></>}
             {!speedbookEta && <><dt>{tr("Прогноз времени","Time estimate")}</dt><dd>{tr("Нет замеров","No samples")}</dd></>}
           </dl>}
-          {smart && <button type="button" className="btn btn-secondary btn-sm" onClick={()=>openSettingsPage("export","output-dir-input")}>{tr("Папка сохранения","Output folder")}</button>}
           {review && activePlan && (
             <div className="wizard-output-path" title={activePlan.output}>
               <span>{tr("Файл сохранения", "Save as")}</span>
@@ -444,7 +484,7 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
 
           {review && incompletePlan && !planning && !probing && (
             <div className="notice notice-error" role="alert">
-              <span>{tr("Не удалось рассчитать задание.", "The job could not be calculated.")}</span>
+              <span>{subset && result?.request===subset && result.error || tr("Не удалось рассчитать задание.", "The job could not be calculated.")}</span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => void replan()}>{tr("Повторить", "Retry")}</button>
             </div>
           )}
@@ -489,16 +529,22 @@ export function SummaryPanel({ step, onEdit, onIssue, smart = false }: {
       </div>
     </aside>
     <footer className="wizard-footer">
-      <button type="button" className="btn btn-secondary" disabled={step === 0} onClick={() => onEdit(smart ? 2 : step - 1)}>
-        {smart ? tr("Предпросмотр","Preview") : tr("← Назад", "← Back")}
-      </button>
+      {graphite ? <div className="graphite-total" aria-live="polite">
+        <strong>{tr("Выбрано","Selected")} · {media.length} / {all.length}</strong>
+        <span>{formatDurationMs(totalDurationMs,isEn)} · {activeMedia?.is_image?render.image_format.toUpperCase():activeMedia?.is_cbz?render.manga_format.toUpperCase():render.container.toUpperCase()}</span>
+      </div> : <button type="button" className="btn btn-secondary" disabled={step === 0} onClick={() => onEdit(step - 1)}>
+        {tr("← Назад", "← Back")}
+      </button>}
       <div className="wizard-footer-actions">
         {submitting && <span className="field-hint" role="status">{tr("Проверяем совместимость дорожек…", "Checking track compatibility…")}</span>}
         {(planning || probing) && media.length > 0 && <span className="field-hint" role="status">{tr("Проверяем параметры…", "Checking settings…")}</span>}
         {review ? (
           <>
-            {media.length === 0 && <button type="button" className="btn btn-ghost" onClick={() => onEdit(0)}>{tr("Добавить исходник", "Add a source")}</button>}
-            <button type="button" className="btn btn-secondary" disabled={blocked} onClick={() => void handleEnqueue(false)}>{tr("Добавить в очередь", "Add to queue")}</button>
+            {graphite && <button type="button" className="btn btn-ghost" aria-expanded={showSummary}
+              onClick={()=>{setQueuedFlash(false);setExpanded(!showSummary);if(!showSummary)requestAnimationFrame(()=>rail.current?.scrollIntoView({block:"start"}))}}>
+              {showSummary?tr("Скрыть сводку","Hide summary"):tr("Сводка","Summary")+(issues.length?" · "+issues.length:"")}</button>}
+            {!all.length && <button type="button" className="btn btn-ghost" onClick={() => onEdit(0)}>{tr("Добавить исходник", "Add a source")}</button>}
+            <button type="button" className="btn btn-secondary" disabled={blocked} onClick={() => void handleEnqueue(false)}>{graphite?tr("В очередь","Queue")+" · "+media.length:tr("Добавить в очередь", "Add to queue")}</button>
             <button type="button" className="btn btn-primary" disabled={blocked} onClick={() => void handleEnqueue(true)}>{tr("Начать обработку", "Start processing")}</button>
           </>
         ) : (

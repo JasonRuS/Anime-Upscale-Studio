@@ -1,3 +1,4 @@
+import { fp8AvailableFor } from "../lib/backend";
 import {Preferences,Calibration} from "../components/Preferences";
 import {DeskSettings} from "../components/Desk";
 import { GlassSelect } from "../components/GlassSelect";
@@ -200,17 +201,20 @@ export function SettingsPage() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     void listen<BenchmarkProgress>("benchmark-progress", (ev) => {
+        if (disposed) return;
       if (ev.payload.done) {
         setBenchProgress(null);
       } else {
         setBenchProgress(ev.payload);
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (disposed) fn(); else unlisten = fn;
     });
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
   }, []);
@@ -457,7 +461,7 @@ export function SettingsPage() {
 
           <div className="field">
             <label htmlFor="set-appearance" className="field-label">{tr("Оформление", "Appearance")}</label>
-            <GlassSelect id="set-appearance" value={settings.appearance ?? "wine"}
+            <GlassSelect id="set-appearance" value={settings.appearance ?? "graphite"}
               onValueChange={(appearance) => void updateAppSettings({
                 ...settings, appearance: appearance === "graphite" ? "graphite" : "wine",
               })}>
@@ -872,12 +876,7 @@ export function SettingsPage() {
                 <input
                   type="checkbox" role="switch" className="switch-control"
                   checked={settings.native_fp8}
-                  disabled={
-                    (!settings.native_kernels && settings.backend !== "cuda") ||
-                    settings.backend === "vulkan" ||
-                    settings.backend === "directml" ||
-                    !fp8SupportedGpu
-                  }
+                  disabled={!fp8AvailableFor(settings, fp8SupportedGpu)}
                   onChange={(e) =>
                     void updateAppSettings({ ...settings, native_fp8: e.target.checked })
                   }
@@ -889,7 +888,6 @@ export function SettingsPage() {
                   )}
                 </span>
               </label>
-              <span className="tag tag-gold">{tr("Новое в v0.33", "New in v0.33")}</span>
             </div>
             <span className="field-hint">
               {tr(

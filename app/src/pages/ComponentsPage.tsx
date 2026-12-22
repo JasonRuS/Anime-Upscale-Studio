@@ -1,3 +1,5 @@
+import { readPreference, savePreference } from "../lib/storage";
+import { useEffectEvent } from "react";
 import { StudioIcon } from "../components/StudioIcon";
 import { GlassSelect } from "../components/GlassSelect";
 import { GlassDialog } from "../components/GlassDialog";
@@ -60,14 +62,14 @@ export function ComponentsPage() {
   const [release,setRelease]=useState<Release|null>();
   const [downloading,setDownloading]=useState(false);
   const [downloaded,setDownloaded]=useState("");
-  const [autoEngine,setAutoEngine]=useState(()=>localStorage.getItem("aus.autoEngine")==="yes");
-  const [engineResult,setEngineResult]=useState(()=>localStorage.getItem("aus.engineResult"));
+  const [autoEngine,setAutoEngine]=useState(()=>readPreference("aus.autoEngine")==="yes");
+  const [engineResult,setEngineResult]=useState(()=>readPreference("aus.engineResult"));
   useEffect(()=>{
-    const sync=()=>setEngineResult(localStorage.getItem("aus.engineResult"));
+    const sync=()=>setEngineResult(readPreference("aus.engineResult"));
     window.addEventListener("aus-engine-result",sync);
     return ()=>window.removeEventListener("aus-engine-result",sync);
   },[]);
-  const [auto,setAuto]=useState(()=>localStorage.getItem("aus.autoUpdates")==="yes");
+  const [auto,setAuto]=useState(()=>readPreference("aus.autoUpdates")==="yes");
   async function getUpdate(){
     if(!release?.newer || downloading)return;
     setDownloading(true);
@@ -172,11 +174,14 @@ export function ComponentsPage() {
     }
   };
 
+  const onDropPaths = useEffectEvent((paths: string[]) => { void installOnnxPaths(paths); });
   useEffect(() => {
     if (!isTauriEnv()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     void getCurrentWebview()
       .onDragDropEvent((ev) => {
+        if (disposed) return;
         if (ev.payload.type === "over" || ev.payload.type === "enter") {
           setOnnxDrag(true);
         } else if (ev.payload.type === "leave") {
@@ -184,17 +189,18 @@ export function ComponentsPage() {
         } else if (ev.payload.type === "drop") {
           setOnnxDrag(false);
           if (ev.payload.paths.length > 0) {
-            void installOnnxPaths(ev.payload.paths);
+            onDropPaths(ev.payload.paths);
           }
         }
       })
       .then((fn) => {
-        unlisten = fn;
+        if (disposed) fn(); else unlisten = fn;
       });
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
-  });
+  }, []);
 
   const handleBrowseOnnx = async () => {
     if (!isTauriEnv()) {
@@ -227,17 +233,20 @@ export function ComponentsPage() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     void listen<{ label?: string; pct: number; done?: boolean }>("prewarm-progress", (ev) => {
+        if (disposed) return;
       if (ev.payload.done) {
         setPrewarmProg(null);
       } else {
         setPrewarmProg({ label: ev.payload.label, pct: ev.payload.pct });
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (disposed) fn(); else unlisten = fn;
     });
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
     };
   }, []);
@@ -535,10 +544,10 @@ export function ComponentsPage() {
         </div>
 
         <label className="check-row"><input type="checkbox" checked={auto} onChange={e=>{
-          setAuto(e.target.checked);localStorage.setItem("aus.autoUpdates",e.target.checked?"yes":"no");
+          setAuto(e.target.checked);savePreference("aus.autoUpdates",e.target.checked?"yes":"no");
         }}/>{tr("Проверять версию Studio при открытии компонентов","Check Studio on opening Components")}</label>
         <label className="check-row"><input type="checkbox" checked={autoEngine} onChange={e=>{
-          setAutoEngine(e.target.checked);localStorage.setItem("aus.autoEngine",e.target.checked?"yes":"no");
+          setAutoEngine(e.target.checked);savePreference("aus.autoEngine",e.target.checked?"yes":"no");
         }}/>{tr("При запуске обновлять установленный движок до версии, проверенной для этой Studio","At startup, update the installed engine to the version verified for this Studio")}</label>
         {autoEngine&&engineResult&&<small role="status">{engineResult==="updated"?tr("Движок обновлён","Engine updated"):engineResult==="checked"?tr("Проверка движка завершена","Engine check complete"):engineResult}</small>}
         {release!==undefined && <div className="setup-readiness" role="status"><div>
@@ -577,8 +586,8 @@ export function ComponentsPage() {
                 ? [activePack.stage_label ?? tr("Подготовка…", "Preparing…"),
                     activePack.progress_pct == null ? "" : `${activePack.progress_pct.toFixed(0)}%`].join(" ")
                 : missingCore.length
-                  ? tr(`Осталось установить пакетов — ${missingCore.length}. Для работы без интернета используйте сборку Full.`,
-                      `${missingCore.length} pack(s) remaining. Use the Full edition to work offline.`)
+                  ? tr(`Осталось установить пакетов — ${missingCore.length}. После установки можно обрабатывать видео без интернета.`,
+                      `${missingCore.length} pack(s) remaining. Once installed, you can process videos offline.`)
                   : tr("Для базовой обработки не нужны дополнительные загрузки.", "Basic processing is available offline.")}</p>
             </div>
             {!activePack && runtimeError && core.some(c => c.id === "engine" && c.state === "installed") &&
@@ -1003,11 +1012,11 @@ export function ComponentsPage() {
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={prewarmBusy || queueRunning || warmResList.length === 0}
-              onClick={() => void handlePrewarm()}
+              disabled={!prewarmBusy && (queueRunning || warmResList.length === 0)}
+              onClick={() => prewarmBusy ? void invoke("cancel_gpu_benchmark").catch(()=>{}) : void handlePrewarm()}
             >
               {prewarmBusy
-                ? tr("Компиляция TensorRT…", "Building TensorRT…")
+                ? tr("Отменить компиляцию", "Cancel pre-warm")
                 : tr("Скомпилировать заранее", "Pre-Warm Engines")}
             </button>
           </div>

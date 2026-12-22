@@ -1120,13 +1120,15 @@ fn commit_engine(stage: &Path, target: &Path) -> Result<(),String> {
 pub async fn update_managed_engine(app:AppHandle)->Result<bool,String>{
     let paths=app.state::<PortablePaths>().inner().clone();
     if !paths.aji_exe().is_file() {return Ok(false);}
-    let hash=sha256_file(&paths.aji_exe())?;
+    let exe = paths.aji_exe();
+    let hash = tokio::task::spawn_blocking(move || sha256_file(&exe)).await.map_err(|e| e.to_string())??;
     let known=paths.engine.join(".studio-engine.version");
     let version=ENGINE_ARCHIVES[0].url.split_once("/download/v").and_then(|(_,v)|v.split('/').next())
         .and_then(|v|semver::Version::parse(v).ok()).ok_or("Invalid engine version")?;
     let expected=ref_files().get("engine/aji_encode.exe").ok_or("Missing manifest")?.sha256.clone();
     if hash.eq_ignore_ascii_case(&expected) {
-        if verify_component_blocking(&paths,"engine",true).is_ok() {
+        let check = paths.clone();
+        if tokio::task::spawn_blocking(move || verify_component_blocking(&check,"engine",true)).await.map_err(|e| e.to_string())?.is_ok() {
             atomic_write(&known,format!("{version} {hash}").as_bytes())?;
         } else {return Err("Incomplete engine. Run repair.".into());}
         return Ok(false);
@@ -2128,6 +2130,9 @@ async fn run_py_step(
     loop {
         if cancel.load(Ordering::SeqCst) {
             kill.terminate();
+            let _ = child.kill().await;
+            child.wait().await.map_err(|e| e.to_string())?;
+            if let Some(h) = stderr_handle { let _ = h.await; }
             return Err("cancelled".into());
         }
         if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
@@ -2522,4 +2527,19 @@ async fn live_upstream_versions() {
     let rows = check_upstream_versions().await.unwrap();
     println!("{rows:?}");
     assert!(rows.iter().all(|row| row["latest"].is_string()));
+}
+
+// Emit the exact typed catalog used by the installer, without contacting any host.
+#[test]
+#[ignore = "offline catalog export for tools/audit-downloads.py"]
+fn export_download_catalog() {
+    let mut rows = Vec::new();
+    for a in ENGINE_ARCHIVES.iter().chain([&FFMPEG_ARCHIVE, &MODELS_ARCHIVE, &RIFE_ARCHIVE]) {
+        rows.push((a.asset, a.url, a.sha256, a.bytes));
+    }
+    for a in EXTRA_MODELS { rows.push((a.asset, a.url, a.sha256, a.bytes)); }
+    for a in VSDRBA_ASSETS.iter().chain(VSDRBA_WEIGHTS).chain([&VSDRBA_TORCH]) {
+        rows.push((a.name, a.url, a.sha256, a.bytes));
+    }
+    println!("AUS_CATALOG={}", serde_json::to_string(&rows).unwrap());
 }

@@ -1,0 +1,93 @@
+/* The window, native popovers and portals share the same palette. */
+:root {
+  --g-muted:var(--color-muted);
+  --g-line:color-mix(in srgb,var(--color-ink) 15%,transparent);
+  --g-pane:color-mix(in srgb,var(--color-paper-2) 81%,transparent);
+  --g-pick:color-mix(in srgb,var(--color-accent) 15%,var(--color-paper-2));
+  --g-rim:inset 0 1px 0 color-mix(in srgb,var(--color-ink) 6%,transparent);
+  --g-blur:blur(16px);
+  --g-cloud:radial-gradient(ellipse at 68% 0%,color-mix(in srgb,var(--color-accent) 10%,transparent),transparent 65%);
+}
+:root[data-appearance=graphite]{
+  --color-focus:var(--color-accent);
+  --studio-selected:var(--g-pick);
+  --selection:var(--g-pick);
+  --color-field-edge:color-mix(in srgb,var(--color-ink) 30%,var(--color-paper));
+  --studio-frost:var(--g-pane);--studio-surface:var(--g-pane);
+  --glass-outer-edge:var(--g-line);
+  --glass-panel-head:transparent;
+  --glass-popover-face:var(--color-paper-2);
+  --glass-recessed:var(--color-paper);
+  --radius-card:13px;
+}
+:root[data-appearance=graphite] .studio-shell{
+  background:var(--g-cloud),var(--color-paper);
+}
+:root[data-appearance=graphite] .studio-shell .topbar{
+  background:color-mix(in srgb,var(--color-paper) 80%,var(--color-paper-2));
+  border-color:var(--g-line);
+}
+/* Keep the fixed navigation outside any backdrop-filter containing block. */
+@media(min-width:981px){
+  :root[data-appearance=graphite] .studio-shell .topbar .tablist{
+    background:var(--color-paper);border-color:var(--g-line);
+  }
+}
+:root[data-appearance=graphite] .studio-content :is(.panel,.catalog-disclosure,.settings-rail,.guide-basics,.guide-models,.queue-job,.queue-hero,.queue-list-body>.empty-state,.queue-toolbar,.catalog-heading){
+  border:1px solid var(--g-line);border-radius:var(--radius-card);
+  background:var(--g-pane);box-shadow:var(--g-rim);color:var(--color-ink);
+}
+:root[data-appearance=graphite] .studio-content :is(.settings-rail,.queue-toolbar,.catalog-heading,.queue-hero,.guide-basics){
+  backdrop-filter:var(--g-blur);
+}
+:root[data-appearance=graphite] .studio-content :is(.queue-toolbar,.catalog-heading){
+  padding:4px clamp(12px,1.4vw,20px) 6px;
+}
+:root[data-appearance=graphite] .catalog-heading>.check-row{margin:0 12px 6px 0}
+.queue-row-title .result-warning{color:var(--color-warning);white-space:normal;overflow-wrap:anywhere}
+:root[data-appearance=graphite] .studio-content :is(.panel,.queue-toolbar,.catalog-heading)>.panel-head{
+  background:transparent;border-color:var(--g-line);box-shadow:none;
+}
+:root[data-appearance=graphite] .studio-content :is(.page-heading,.queue-toolbar,.catalog-heading,.workbench-bar) h1{
+  font-size:var(--text-xl);font-weight:650;letter-spacing:-.03em;line-height:1.28;
+}
+:root[data-appearance=graphite] .studio-content :is(.settings-rail,.catalog-disclosure,.guide-model,.queue-job) :is(button[aria-current=page],summary:hover),
+:root[data-appearance=graphite] :is(.glass-option[aria-selected=true],.seg-btn[aria-pressed=true],.workbench-modes button[aria-pressed=true]){
+  background:var(--g-pick);color:var(--color-ink);box-shadow:none;
+}
+:root[data-appearance=graphite] .settings-rail button[aria-current=page]{border-inline-start:3px solid var(--color-accent)}
+:root[data-appearance=graphite] .studio-content :is(.queue-job,.catalog-disclosure,.guide-model)[open]{
+  border-color:color-mix(in srgb,var(--color-accent) 46%,var(--color-rule));
+}
+:root[data-appearance=graphite] .studio-content :is(.guide-basics,.guide-models){padding:clamp(12px,1.5vw,22px)}
+:root[data-appearance=graphite] .guide-model{border:1px solid var(--g-line);background:var(--color-paper-2);border-radius:9px;overflow-wrap:anywhere}
+:root[data-appearance=graphite] .guide-model summary{border-radius:8px}
+:root[data-appearance=graphite] .guide-basics dt{color:var(--color-ink);font-weight:600}
+:root[data-appearance=graphite] .queue-list-body>.empty-state{min-height:clamp(230px,40vh,460px);padding:24px 16px}
+:root[data-appearance=graphite] .queue-list-body>.empty-state .field-hint{max-width:48ch;margin-inline:auto}
+:root[data-appearance=graphite] .queue-hero .queue-big-progress{color:var(--color-accent)}
+:root[data-appearance=graphite] :is(.glass-options,.glass-dialog,.studio-shell .hw-popover,.studio-shell .modal-dialog){
+  background:var(--color-paper-2);color:var(--color-ink);border:1px solid var(--g-line);
+  border-radius:14px;box-shadow:var(--g-rim),0 18px 62px #06061140;
+}
+:root[data-appearance=graphite] .glass-dialog::backdrop{background:#09091491;backdrop-filter:var(--g-blur)}
+:root[data-appearance=graphite] :is(.glass-options,.glass-dialog,.hw-popover)::before{display:none}
+:root[data-appearance=graphite] :is(.btn,.control,.seg-btn){border-radius:9px;box-shadow:none}
+:root[data-appearance=graphite] .btn-primary:not(:disabled):hover{background:var(--color-accent-hover);color:var(--color-accent-ink)}
+:root[data-appearance=graphite] .studio-shell .btn-secondary{border-color:var(--g-line)}
+:root[data-appearance=graphite] .check-row input.switch-control:checked{background:var(--color-accent);border-color:var(--color-accent)}
+:root[data-appearance=graphite] .switch-control:checked::after{background:var(--color-accent-ink)}
+@media(max-width:540px){
+  :root[data-appearance=graphite] .guide-model>summary{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:10px}
+  :root[data-appearance=graphite] .guide-model .tag{justify-self:start}
+}
+:root[data-solid=true]{
+  --g-pane:var(--color-paper-2);--g-blur:none;--g-cloud:none;
+}
+:root[data-solid=true] .graphite .g-aura{display:none}
+:root[data-solid=true] :is(.g-strip,.g-inspector,.graphite .wizard-footer,.glass-options,.glass-dialog,.hw-popover,.modal-dialog,.settings-rail,.panel){backdrop-filter:none!important;background:var(--color-paper-2)!important}
+@media(prefers-reduced-transparency:reduce),(forced-colors:active){
+  :root{--g-pane:var(--color-paper-2);--g-blur:none;--g-cloud:none}
+  .graphite .g-aura{display:none}
+  :root :is(.g-strip,.g-inspector,.graphite .wizard-footer,.glass-options,.glass-dialog,.hw-popover,.modal-dialog,.settings-rail,.panel){backdrop-filter:none!important;background:var(--color-paper-2)!important}
+}

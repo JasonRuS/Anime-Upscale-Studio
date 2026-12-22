@@ -1,4 +1,4 @@
-//! Frame size math mirrored from animejanai-inference v0.23.1 so the numbers
+//! Frame size math mirrored from animejanai-inference so the numbers
 //! shown in the UI are the numbers the engine produces:
 //!   aji_trt.cpp / aji_dml.cpp: round_even, fit_box, the per-model pre-resize
 //!   encode.c init_resize:       --final-resize-height / --final-resize-factor

@@ -243,9 +243,13 @@ pub async fn read(ff: &Path, file: &Path, sec: f64) -> Option<Reading> {
         .await
         .ok()?;
     if !out.status.success(){return None;}
+    sample_metrics(&out.stdout, sec)
+}
+
+fn sample_metrics(bytes: &[u8], sec: f64) -> Option<Reading> {
     let mut gray=Vec::with_capacity(AREA*12);
     let mut uv=[0.,0.];
-    for frame in out.stdout.chunks_exact(AREA*3/2){
+    for frame in bytes.chunks_exact(AREA*3/2){
         gray.extend_from_slice(&frame[..AREA]);
         for (i,plane) in frame[AREA..].chunks_exact(AREA/4).enumerate(){
             uv[i]+=plane.iter().map(|&v|v as f64).sum::<f64>();
@@ -254,6 +258,65 @@ pub async fn read(ff: &Path, file: &Path, sec: f64) -> Option<Reading> {
     let mut reading=metrics(&gray,sec)?;
     reading.chroma=uv.map(|x|x*4./gray.len() as f64);
     Some(reading)
+}
+
+// Independent input seeks preserve decoded frames even for VFR and long GOPs.
+// Separate bounded outputs keep short samples at EOF from shifting later windows.
+pub(crate) const BATCH: usize = 8;
+pub(crate) async fn read_batch(
+    ff: &Path, file: &Path, times: &[f64], temp: &Path, cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<Reading>, String> {
+    if times.is_empty() || times.len() > BATCH { return Err("Invalid sample count".into()); }
+    let dir = temp.join(format!("samples-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let _scratch = crate::render_probe::Scratch(dir.clone());
+    let mut cmd = proc::command(ff);
+    cmd.args(["-nostdin", "-v", "error", "-filter_threads", "1"]);
+    for sec in times {
+        cmd.args(["-threads", "1", "-ss", &format!("{sec:.3}"), "-i"]).arg(file);
+    }
+    for i in 0..times.len() {
+        cmd.args(["-map", &format!("{i}:V:0"), "-frames:v", "12", "-vf",
+            "scale=320:180:out_range=full,format=yuv420p", "-threads", "1", "-f", "rawvideo"])
+            .arg(dir.join(format!("{i}.raw")));
+    }
+    let out = run_analysis(&mut cmd, cancel).await?;
+    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).into_owned()); }
+    let mut rows = Vec::with_capacity(times.len());
+    for (i,&sec) in times.iter().enumerate() {
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) { return Err("cancelled".into()); }
+        tokio::task::yield_now().await;
+        let data = std::fs::read(dir.join(format!("{i}.raw"))).map_err(|e| e.to_string())?;
+        if let Some(row) = sample_metrics(&data, sec) { rows.push(row); }
+    }
+    Ok(rows)
+}
+
+async fn run_analysis(cmd: &mut tokio::process::Command, cancel: &std::sync::atomic::AtomicBool)
+    -> Result<std::process::Output, String> {
+    use std::sync::atomic::Ordering;
+    if cancel.load(Ordering::SeqCst) { return Err("cancelled".into()); }
+    let mut child = cmd.stderr(std::process::Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let mut stderr = child.stderr.take().unwrap();
+    let drain = tokio::spawn(async move {
+        use tokio::io::AsyncReadExt;
+        let mut bytes = Vec::new();
+        stderr.read_to_end(&mut bytes).await.map(|_| bytes)
+    });
+    let status = loop {
+        tokio::select! {
+            result = child.wait() => break result,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {
+                if cancel.load(Ordering::SeqCst) {
+                    let _ = child.start_kill();
+                    break child.wait().await;
+                }
+            }
+        }
+    };
+    let stderr = drain.await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+    if cancel.load(Ordering::SeqCst) { return Err("cancelled".into()); }
+    Ok(std::process::Output { status: status.map_err(|e| e.to_string())?, stdout: Vec::new(), stderr })
 }
 
 #[tauri::command]
@@ -266,18 +329,9 @@ pub async fn scan_quality(
     if !path.is_file() || !seconds.is_finite() || seconds <= 0. {
         return Err("Invalid video".into());
     }
-    let mut results = Vec::new();
-    for i in 0..8 {
-        if let Some(r) = read(
-            &paths.ffmpeg_exe(),
-            path,
-            (seconds - 0.6).max(0.) * (i as f64 + 0.5) / 8.,
-        )
-        .await
-        {
-            results.push(r);
-        }
-    }
+    let times = (0..8).map(|i| (seconds - 0.6).max(0.) * (i as f64 + 0.5) / 8.).collect::<Vec<_>>();
+    let results = read_batch(&paths.ffmpeg_exe(), path, &times, &paths.configured().temp,
+        &std::sync::atomic::AtomicBool::new(false)).await?;
     if results.is_empty() {
         return Err("FFmpeg: no usable samples".into());
     }
@@ -290,7 +344,8 @@ pub async fn cuts(
     file: &Path,
     cancel: &std::sync::atomic::AtomicBool,
 ) -> Result<Option<String>, String> {
-    let future = proc::command(ff)
+    let mut cmd = proc::command(ff);
+    cmd
         .args(["-nostdin", "-hide_banner", "-loglevel", "info", "-i"])
         .arg(file)
         .args([
@@ -303,21 +358,8 @@ pub async fn cuts(
             "-f",
             "null",
             "-",
-        ])
-        .stderr(std::process::Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|e| e.to_string())?;
-    let output = future.wait_with_output();
-    tokio::pin!(output);
-    let out = loop {
-        tokio::select! {
-            r=&mut output=>break r.map_err(|e|e.to_string())?,
-            _=tokio::time::sleep(std::time::Duration::from_millis(300))=>{
-                if cancel.load(std::sync::atomic::Ordering::SeqCst){return Err("cancelled".into())}
-            }
-        }
-    };
+        ]);
+    let out = run_analysis(&mut cmd, cancel).await?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr)
             .chars()
@@ -474,4 +516,24 @@ fn persistent_strokes_avoid_sharpening() {
     assert!(sample.thin_lines);
     assert_eq!(sample.model,"hd-balanced");
     assert!(!metrics(&vec![128;AREA*4],0.).unwrap().thin_lines);
+}
+
+#[tokio::test]
+#[ignore = "requires a local video and FFmpeg"]
+async fn batch_matches_individual_seeks() {
+    let ff = std::path::PathBuf::from(std::env::var_os("STUDIO_FF").unwrap());
+    let file = std::path::PathBuf::from(std::env::var_os("STUDIO_BATCH_VIDEO").unwrap());
+    let times = [0.25, 0.7, 1.2, 1.8, 2.2, 2.75, 3.2, 4.0];
+    let start = std::time::Instant::now();
+    let mut expected = Vec::new();
+    for &sec in &times { expected.push(read(&ff,&file,sec).await.unwrap()); }
+    let individual = start.elapsed();
+    let start = std::time::Instant::now();
+    let actual = read_batch(&ff,&file,&times,&std::env::temp_dir(),
+        &std::sync::atomic::AtomicBool::new(false)).await.unwrap();
+    println!("8 seeks {:?}, single batch {:?}", individual, start.elapsed());
+    assert_eq!(actual.len(), expected.len());
+    for (a,b) in actual.iter().zip(expected) {
+        assert_eq!(serde_json::to_value(a).unwrap(),serde_json::to_value(b).unwrap());
+    }
 }

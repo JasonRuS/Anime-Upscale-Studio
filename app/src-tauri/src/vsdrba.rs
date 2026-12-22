@@ -103,7 +103,10 @@ pub(crate) fn env_path(paths: &PortablePaths) -> String {
 }
 
 const FRAME_STATS: &str = r#"
-gray = core.resize.Bicubic(clip, format=vs.GRAY8, matrix_in_s='709')
+matrix = clip.get_frame(0).props.get('_Matrix', 2)
+if matrix not in (1, 4, 5, 6, 7, 9, 10):
+    matrix = 6 if clip.height <= 576 else 1
+gray = core.resize.Bicubic(clip, format=vs.GRAY8, matrix_in=matrix)
 next_gray = gray[1:] + gray[-1] if gray.num_frames > 1 else gray
 diff_next = core.std.PlaneStats(gray, next_gray)
 "#;
@@ -143,7 +146,7 @@ fn write_vpy(
         r#"{source}
 from vsdrba import drba_rife
 
-rgb = core.resize.Bicubic(clip, format=vs.RGBH, matrix_in_s='709')
+rgb = core.resize.Bicubic(clip, format=vs.RGBH, matrix_in=matrix)
 zones = {zones}
 frame_time = float(1 / clip.fps)
 
@@ -160,7 +163,7 @@ def _mark_sc(n, f):
 
 rgb = core.std.ModifyFrame(rgb, [rgb, diff_next], _mark_sc)
 out = drba_rife(rgb, factor_num={fnum}, factor_den={fden}, model='{model_name}', auto_download=False, sc=True, sc_threshold=None)
-out = core.resize.Bicubic(out, format=vs.YUV420P10, matrix_s='709')
+out = core.resize.Bicubic(out, format=vs.YUV420P10, matrix=matrix)
 out.set_output()
 "#,
         sc = scene_threshold.clamp(0.02, 0.5),

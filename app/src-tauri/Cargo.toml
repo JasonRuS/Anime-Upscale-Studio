@@ -1,6 +1,6 @@
 [package]
 name = "anime-upscale-studio"
-version = "0.0.1"
+version = "0.0.2"
 edition = "2021"
 rust-version = "1.93"
 description = "Anime Upscale Studio: neural anime video upscaling"

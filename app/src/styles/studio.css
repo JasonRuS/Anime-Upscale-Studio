@@ -360,6 +360,26 @@ details[open] > summary .disclosure-arrow { transform: rotate(90deg); }
 .studio-signal { position: relative; display: grid; place-items: center; width: 96px; height: 96px; color: var(--color-gold); border-radius: 50%; background: var(--glass-recessed); }
 .studio-signal > div { position: absolute; inset: 4px; pointer-events: none; }
 .studio-signal > svg { position: relative; width: 34px; height: 34px; }
+.studio-signal circle {
+  transform-origin: 40px 40px;
+  animation: signal-in 967ms cubic-bezier(.18,0,.3,1) both;
+}
+.studio-signal circle:last-child { animation-name: signal-out; }
+@keyframes signal-in {
+  from { transform: scale(.64); opacity: 0; }
+  to { transform: scale(1); opacity: .92; }
+}
+@keyframes signal-out {
+  from { transform: scale(.38); opacity: .55; }
+  to { transform: scale(1); opacity: 0; }
+}
+.telemetry-scale > span[data-motion] { transition: transform 320ms cubic-bezier(.333,0,.667,1); }
+.studio-signal[data-motion="on"] > div { display: none; }
+.telemetry-scale > span[data-motion="on"] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .studio-signal[data-motion="system"] > div { display: none; }
+  .telemetry-scale > span[data-motion="system"] { transition: none; }
+}
 .queue-stage-caption { display: flex; align-items: center; gap: var(--space-xs); }
 .studio-signal[data-signal="queue"] { width: 32px; height: 32px; flex: 0 0 32px; }
 .studio-signal[data-signal="queue"] > svg { width: 16px; height: 16px; }

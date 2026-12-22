@@ -1,3 +1,5 @@
+import { readPreference, savePreference } from "./lib/storage";
+import { fp8AvailableFor } from "./lib/backend";
 import {Activity} from "./components/Library";
 import {GpuChart} from "./components/Desk";
 import { GlassSelect } from "./components/GlassSelect";
@@ -71,11 +73,11 @@ export function App() {
   const queue = useStudioStore((s) => s.queue);
   const engineChecked=useRef(false);
   useEffect(()=>{
-    if(booting||bootError||queue.running||engineChecked.current||!isTauriEnv()||localStorage.getItem("aus.autoEngine")!=="yes")return;
+    if(booting||bootError||queue.running||engineChecked.current||!isTauriEnv()||readPreference("aus.autoEngine")!=="yes")return;
     engineChecked.current=true;
     void invoke<boolean>("update_managed_engine").then(changed=>{
-      localStorage.setItem("aus.engineResult",changed?"updated":"checked");
-    }).catch(e=>localStorage.setItem("aus.engineResult","error "+String(e)))
+      savePreference("aus.engineResult",changed?"updated":"checked");
+    }).catch(e=>savePreference("aus.engineResult","error "+String(e)))
       .finally(()=>window.dispatchEvent(new Event("aus-engine-result")));
   },[booting,bootError,queue.running]);
   const hardware = useStudioStore((s) => s.hardware);
@@ -88,7 +90,7 @@ export function App() {
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const hwMenuRef = useRef<HTMLDivElement | null>(null);
   const [hwOpen, setHwOpen] = useState(false);
-  const [compact,setCompact]=useState(()=>localStorage.getItem("desk.compact")==="true");
+  const [compact,setCompact]=useState(()=>readPreference("desk.compact")==="true");
   const [points,setPoints]=useState<GpuTelemetry[]>([]);
   const [telemetry, setTelemetry] = useState<GpuTelemetry | null>(null);
   const [postModal, setPostModal] = useState<{
@@ -107,7 +109,7 @@ export function App() {
     let sampling=false;
     const poll = async () => {
       if (document.hidden || sampling || !alive) return;
-      if (!isTauriEnv()) {
+      if (import.meta.env.DEV && !isTauriEnv()) {
         const busy = queue.running && !queue.paused;
         if (alive) {
           setTelemetry({
@@ -144,9 +146,11 @@ export function App() {
 
   useEffect(() => {
     if (!isTauriEnv()) return;
+    let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenDisk: (() => void) | undefined;
     void listen<{ action: string; done: number; failed: number }>("queue-batch-finished", (ev) => {
+        if (disposed) return;
       const act = ev.payload.action;
       if (act === "notify" || act === "sleep" || act === "shutdown") {
         playCompletionChime();
@@ -158,16 +162,18 @@ export function App() {
         });
       }
     }).then((fn) => {
-      unlisten = fn;
+      if (disposed) fn(); else unlisten = fn;
     });
     void listen<{ message?: string }>("low-disk-warning", (ev) => {
+        if (disposed) return;
       if (ev.payload?.message) {
         setLowDiskNotice(ev.payload.message);
       }
     }).then((fn) => {
-      unlistenDisk = fn;
+      if (disposed) fn(); else unlistenDisk = fn;
     });
     return () => {
+      disposed = true;
       if (unlisten) unlisten();
       if (unlistenDisk) unlistenDisk();
     };
@@ -233,7 +239,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (trtModalOpen || document.querySelector(".preview-fs-overlay")) return;
       if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-        const idx = /^[1-9]$/.test(e.key)?(localStorage.getItem("desk.keys")||"12345").indexOf(e.key):-1;
+        const idx = /^[1-9]$/.test(e.key)?(readPreference("desk.keys")||"12345").indexOf(e.key):-1;
         if (idx >= 0 && idx < TAB_IDS.length) {
           e.preventDefault();
           setTab(TAB_IDS[idx]);
@@ -290,11 +296,7 @@ export function App() {
       ? activeGpu.vendor === "nvidia" && Number(activeGpu.compute_cap ?? 0) >= 8.9
       : hardware.gpus.some((g) => g.vendor === "nvidia" && Number(g.compute_cap ?? 0) >= 8.9),
   );
-  const fp8Available =
-    fp8SupportedGpu &&
-    (settings.native_kernels || settings.backend === "cuda") &&
-    settings.backend !== "vulkan" &&
-    settings.backend !== "directml";
+  const fp8Available = fp8AvailableFor(settings, fp8SupportedGpu);
 
   if (bootError) {
     return (
@@ -362,7 +364,7 @@ export function App() {
         <Activity/>
         {rail&&<button type="button" className="desk-toggle no-drag" aria-expanded={!compact}
           title={compact?tr("Развернуть меню","Expand menu"):tr("Свернуть меню","Collapse menu")}
-          onClick={()=>{setCompact(!compact);localStorage.setItem("desk.compact",String(!compact))}}>
+          onClick={()=>{setCompact(!compact);savePreference("desk.compact",String(!compact))}}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
         </button>}
         <nav

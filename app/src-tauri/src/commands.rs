@@ -302,8 +302,8 @@ fn build_render_plans(
             }
         }
         reserved.push(out_path.clone());
-        let conf_path = p.temp.join("preview.conf");
-        let stage_path = p.temp.join("video-stage.mkv");
+        let conf_path = working_dir.join("preview.conf");
+        let stage_path = working_dir.join("video-stage.mkv");
         let inv = engine::aji_args(
             &eff_r,
             &app_settings,
@@ -773,6 +773,7 @@ async fn render_preview_frame_locked(
     request: Option<preview::PreviewRequest>,
 ) -> Result<PreviewFrame, String> {
     let en = settings::is_english(&app_settings.language);
+    let p = &p.with_effective_temp(&app_settings.custom_temp_dir);
     if render.rife.enabled && engine::uses_external_interpolation(render) && !render.upscale_enabled && !render.temporal.enabled {
         let name = engine::interpolation_name(render);
         return Err(if en {
@@ -988,7 +989,7 @@ async fn render_preview_frame_locked(
         Path::new(&preview_media.path),
     );
 
-    let conf_text = engine::conf_ini(&preview_render, app_settings, &preview_media, &pl.backend);
+    let conf_text = engine::conf_ini(&preview_render, app_settings, &preview_media, &pl.backend, pl.native_fp8);
     let key = format!(
         "{}|{}|{:?}|{:?}|{}|{}|{}|{}|{:?}",
         preview_media.path,
@@ -1261,7 +1262,7 @@ pub async fn wizard_source_frame(
     max_width: Option<u32>,
 ) -> Result<String, String> {
     use base64::Engine as _;
-    let p = paths.inner().clone();
+    let p = paths.configured();
     let en = settings::is_english(&settings::load(&p).language);
     tokio::task::spawn_blocking(move || {
         let path = PathBuf::from(&media.path);
@@ -1841,8 +1842,13 @@ pub fn save_app_settings(
     paths: State<'_, PortablePaths>,
     settings: AppSettings,
 ) -> Result<(), String> {
+    let previous = settings::load(&paths);
     settings::save(&paths, &settings)?;
-    crate::lan::sync_server(&app);
+    // Detecting physical adapters is relatively expensive on Windows.
+    if previous.lan_server_enabled != settings.lan_server_enabled
+        || previous.lan_server_port != settings.lan_server_port {
+        crate::lan::sync_server(&app);
+    }
     crate::automation::sync_watcher(&app);
     crate::automation::sync_scheduler(&app);
     crate::automation::sync_game_guard(&app);
@@ -1904,13 +1910,16 @@ pub fn get_storage_stats(paths: State<'_, PortablePaths>) -> StorageStats {
 
 #[tauri::command]
 pub fn clear_caches(
+    bench: State<'_, BenchmarkState>,
     paths: State<'_, PortablePaths>,
     queue: State<'_, Queue>,
     mgr: State<'_, ComponentManager>,
     preview_state: State<'_, PreviewState>,
 ) -> Result<u64, String> {
     let en = settings::is_english(&settings::load(&paths).language);
-    if queue.snapshot().running || mgr.has_active() {
+    let (_slot, _) = crate::render_probe::begin_probe(&queue, &bench, en)?;
+    let _guard = preview_state.op_lock.try_lock().map_err(|_| "Preview busy".to_string())?;
+    if mgr.has_active() {
         return Err(if en {
             "Wait for active rendering or component downloads to finish before clearing the cache.".into()
         } else {
@@ -2120,44 +2129,20 @@ pub async fn run_gpu_benchmark(
     bench: State<'_, BenchmarkState>,
     mode: String,
 ) -> Result<Vec<BenchmarkResult>, String> {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use tokio::io::{AsyncBufReadExt, BufReader};
 
-    let p = paths.inner().clone();
+    let p = paths.configured();
     let app_settings = settings::load(&p);
     let en = settings::is_english(&app_settings.language);
 
-    if queue.snapshot().running {
-        return Err(if en {
-            "Cannot run GPU benchmark while a render job is active.".into()
-        } else {
-            "Дождитесь завершения активного рендера перед запуском бенчмарка.".into()
-        });
-    }
-    if bench.running.swap(true, Ordering::SeqCst) {
-        return Err(if en {
-            "GPU benchmark is already running.".into()
-        } else {
-            "Бенчмарк видеокарты уже выполняется.".into()
-        });
-    }
-
-    struct BenchReset<'a>(&'a BenchmarkState);
-    impl Drop for BenchReset<'_> {
-        fn drop(&mut self) {
-            self.0.running.store(false, std::sync::atomic::Ordering::SeqCst);
-            *self.0.cancel.lock().unwrap() = None;
-            *self.0.kill.lock().unwrap() = None;
-        }
-    }
-    let _reset = BenchReset(bench.inner());
-
+    let (_slot, cancel) = crate::render_probe::begin_probe(&queue, &bench, en)?;
+    let _guard = preview_state.op_lock.lock().await;
     // Free preview VRAM
     *preview_state.session.lock().unwrap() = None;
 
-    let cancel = Arc::new(AtomicBool::new(false));
-    *bench.cancel.lock().unwrap() = Some(cancel.clone());
+
 
     let ffmpeg = p.ffmpeg_exe();
     let ffprobe = p.ffprobe_exe();
@@ -2195,11 +2180,12 @@ pub async fn run_gpu_benchmark(
             .iter()
             .filter(|g| g.vendor == "nvidia")
             .filter_map(|g| g.compute_cap.as_deref()?.parse::<f32>().ok())
-            .any(|cc| cc >= 8.89);
+            .any(|cc| cc >= 8.9);
 
         let mut try_add = |id: &str, lbl: &str, backend: &str, nat: bool, fp8: bool| {
             let mut s = app_settings.clone();
             s.backend = backend.into();
+            if backend == "cuda" { s.cuda_fallback = "disabled".into(); }
             s.native_kernels = nat;
             s.native_fp8 = fp8;
             if engine::resolve_backend(&s, &p, &hw).is_ok() {
@@ -2317,7 +2303,7 @@ pub async fn run_gpu_benchmark(
         r.upscale_enabled = true;
         r.chain = vec![settings::ChainStep {
             model: bench_model.clone(),
-            resize_mode: "factor".into(),
+            resize_mode: "percent".into(),
             resize_pct: 100,
             resize_height: 0,
         }];
@@ -2329,13 +2315,13 @@ pub async fn run_gpu_benchmark(
         r.encode.pix_fmt = if fast_enc == "libx264" { "yuv420p".into() } else { "yuv420p10".into() };
 
         let pl = engine::plan(&r, &cand_app, &bench_media, &p, &hw);
-        if !pl.errors.is_empty() {
+        if !pl.errors.is_empty() || (cid == "trt_fp8" && !pl.native_fp8) {
             continue;
         }
 
         let conf_path = p.temp.join(format!("aus_bench_{cid}.conf"));
         let out_path = p.temp.join(format!("aus_bench_{cid}.mkv"));
-        let _ = fs::write(&conf_path, engine::conf_ini(&r, &cand_app, &bench_media, &pl.backend));
+        let _ = fs::write(&conf_path, engine::conf_ini(&r, &cand_app, &bench_media, &pl.backend, pl.native_fp8));
         let inv = engine::aji_args(&r, &cand_app, &bench_media, &pl, &p, &bench_in, &out_path, &conf_path, false);
 
         let _ = app.emit(
@@ -2364,6 +2350,7 @@ pub async fn run_gpu_benchmark(
             }
         };
         let _ = kill.assign(&child);
+        if cancel.load(Ordering::SeqCst) { kill.terminate(); }
 
         let stderr = child.stderr.take().unwrap();
         let native_badge = Arc::new( std::sync::Mutex::new(String::from("ONNX / EP")) );
@@ -2530,6 +2517,7 @@ pub async fn get_filmstrip(
 pub async fn export_split_video(
     paths: State<'_, PortablePaths>,
     queue: State<'_, Queue>,
+    bench: State<'_, BenchmarkState>,
     preview_state: State<'_, PreviewState>,
     media: MediaInfo,
     render: RenderSettings,
@@ -2538,16 +2526,10 @@ pub async fn export_split_video(
     animated_swipe: bool,
     out_path: String,
 ) -> Result<(), String> {
-    let p = paths.inner().clone();
+    let p = paths.configured();
     let app_settings = settings::load(&p);
     let en = settings::is_english(&app_settings.language);
-    if queue.snapshot().running {
-        return Err(if en {
-            "Wait for active render jobs to finish before exporting a demo video.".into()
-        } else {
-            "Дождитесь завершения активного рендера перед экспортом демо-ролика.".into()
-        });
-    }
+    let (_slot, _cancel) = crate::render_probe::begin_probe(&queue, &bench, en)?;
     if media.is_image {
         return Err(if en {
             "Demo video export requires a video source (use PNG export for static images).".into()
@@ -2600,7 +2582,7 @@ pub async fn inspect_output_file(
         .ok_or_else(|| if en { "Completed job not found.".to_string() } else { "Завершённое задание не найдено.".to_string() })?;
     let ffprobe = p.ffprobe_exe();
     tokio::task::spawn_blocking(move || {
-        crate::advisor::inspect_job_output(&ffprobe, Path::new(&job.input), Path::new(&job.output), en)
+        crate::advisor::inspect_job_output(&job, &ffprobe, Path::new(&job.input), Path::new(&job.output), en)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2879,6 +2861,7 @@ pub async fn preview_quad_models(
             "Во время активного рендера предпросмотр приостановлен, чтобы не делить видеопамять GPU.".into()
         });
     }
+    let request = preview_state.request();
     let _op_guard = preview_state.op_lock.lock().await;
     let hw = ensure_hw(&p, &queue, false).await;
     let catalog = models::catalog(&p.models, en);
@@ -2890,6 +2873,7 @@ pub async fn preview_quad_models(
     let mut items = Vec::new();
 
     for mid in model_ids.into_iter().take(4) {
+        if request.cancelled() || queue.snapshot().running { return Err("Preview cancelled".into()); }
         let label = catalog
             .iter()
             .find(|m| m.id == mid)
@@ -2915,7 +2899,7 @@ pub async fn preview_quad_models(
             &r,
             sec,
             max_width,
-            None,
+            Some(request.clone()),
         )
         .await?;
         let elapsed_ms = t0.elapsed().as_millis() as u64;
@@ -3097,22 +3081,17 @@ pub fn save_text_file(path: String, content: String) -> Result<(), String> {
 pub async fn hunt_wallpapers_cmd(
     paths: State<'_, PortablePaths>,
     queue: State<'_, Queue>,
+    bench: State<'_, BenchmarkState>,
     preview_state: State<'_, PreviewState>,
     media: MediaInfo,
     render: RenderSettings,
     count: usize,
     out_dir: String,
 ) -> Result<crate::studio_extra::WallpaperHuntResult, String> {
-    let p = paths.inner().clone();
+    let p = paths.configured();
     let app_cfg = settings::load(&p);
     let en = settings::is_english(&app_cfg.language);
-    if queue.snapshot().running {
-        return Err(if en {
-            "Wait for active render jobs to finish before running Wallpaper Hunter.".into()
-        } else {
-            "Дождитесь завершения активного рендера перед поиском 4K-обоев.".into()
-        });
-    }
+    let (_slot, cancel) = crate::render_probe::begin_probe(&queue, &bench, en)?;
     let _op_guard = preview_state.op_lock.lock().await;
     *preview_state.session.lock().unwrap() = None;
     let hw = ensure_hw(&p, &queue, false).await;
@@ -3124,7 +3103,7 @@ pub async fn hunt_wallpapers_cmd(
             .unwrap_or_else(|| Path::new("."))
             .join("Wallpapers_4K")
     };
-    crate::studio_extra::hunt_best_wallpapers(&p, &hw, &app_cfg, &render, &media, count, &target_dir).await
+    crate::studio_extra::hunt_best_wallpapers(&p, &hw, &app_cfg, &render, &media, count, &target_dir, cancel).await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3132,6 +3111,7 @@ pub async fn hunt_wallpapers_cmd(
 pub async fn export_live_wallpaper_cmd(
     paths: State<'_, PortablePaths>,
     queue: State<'_, Queue>,
+    bench: State<'_, BenchmarkState>,
     preview_state: State<'_, PreviewState>,
     media: MediaInfo,
     render: RenderSettings,
@@ -3139,16 +3119,10 @@ pub async fn export_live_wallpaper_cmd(
     duration_sec: f64,
     parent_dir: String,
 ) -> Result<crate::studio_extra::LiveWallpaperResult, String> {
-    let p = paths.inner().clone();
+    let p = paths.configured();
     let app_cfg = settings::load(&p);
     let en = settings::is_english(&app_cfg.language);
-    if queue.snapshot().running {
-        return Err(if en {
-            "Wait for active render jobs to finish before exporting Live Wallpaper.".into()
-        } else {
-            "Дождитесь завершения активного рендера перед экспортом живых обоев.".into()
-        });
-    }
+    let (_slot, cancel) = crate::render_probe::begin_probe(&queue, &bench, en)?;
     let _op_guard = preview_state.op_lock.lock().await;
     *preview_state.session.lock().unwrap() = None;
     let hw = ensure_hw(&p, &queue, false).await;
@@ -3170,7 +3144,7 @@ pub async fn export_live_wallpaper_cmd(
             start_sec,
             duration_sec,
             &target_parent,
-            en,
+            en, &cancel,
         )
     })
     .await
@@ -3300,6 +3274,7 @@ pub async fn prewarm_trt_engines_cmd(
     app: AppHandle,
     paths: State<'_, PortablePaths>,
     queue: State<'_, Queue>,
+    bench: State<'_, BenchmarkState>,
     preview_state: State<'_, PreviewState>,
     resolutions: Vec<String>,
     model_ids: Vec<String>,
@@ -3307,18 +3282,12 @@ pub async fn prewarm_trt_engines_cmd(
     let p = paths.inner().clone();
     let app_cfg = settings::load(&p);
     let en = settings::is_english(&app_cfg.language);
-    if queue.snapshot().running {
-        return Err(if en {
-            "Wait for active render jobs to finish before pre-warming TensorRT engines.".into()
-        } else {
-            "Дождитесь завершения активного рендера перед компиляцией кэша TensorRT.".into()
-        });
-    }
+    let (_slot, cancel) = crate::render_probe::begin_probe(&queue, &bench, en)?;
     let _op_guard = preview_state.op_lock.lock().await;
     *preview_state.session.lock().unwrap() = None;
     let hw = ensure_hw(&p, &queue, false).await;
     tokio::task::spawn_blocking(move || {
-        crate::wave5::prewarm_trt_engines(&app, &p, &hw, &app_cfg, &resolutions, &model_ids, en)
+        crate::wave5::prewarm_trt_engines(&app, &p, &hw, &app_cfg, &resolutions, &model_ids, en, &cancel)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3364,7 +3333,7 @@ pub fn read_preferences(path:String)->Result<serde_json::Value,String>{
     settings::normalize_render(&mut cfg.render);
     let mut profiles:Vec<Profile>=serde_json::from_value(raw["profiles"].clone()).map_err(|e|e.to_string())?;
     for p in &mut profiles {settings::normalize_render(&mut p.render);}
-    Ok(serde_json::json!({"settings":cfg,"profiles":profiles,"desk":raw["desk"]}))
+    Ok(serde_json::json!({"settings":cfg,"profiles":profiles,"desk":raw["desk"],"workspace":raw["workspace"]}))
 }
 
 #[tauri::command]
@@ -3372,4 +3341,25 @@ pub fn replace_user_profiles(paths:State<'_, PortablePaths>,profiles:Vec<Profile
     let en=settings::is_english(&settings::load(&paths).language);
     settings::save_user_profiles(&paths,&profiles)?;
     Ok(settings::load_profiles(&paths,en))
+}
+
+// Only UI data, never native settings or notification credentials.
+#[tauri::command]
+pub fn read_workspace(paths: State<'_, PortablePaths>) -> Result<Option<String>, String> {
+    let path = paths.settings_dir.join("workspace.json");
+    match fs::metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Ok(meta) if meta.len() <= 8_000_000 => fs::read_to_string(path).map(Some).map_err(|e| e.to_string()),
+        _ => Err("Cannot read workspace.json".into()),
+    }
+}
+
+#[tauri::command]
+pub fn save_workspace(paths: State<'_, PortablePaths>, content: String) -> Result<(), String> {
+    if content.len() > 8_000_000 { return Err("Workspace is too large".into()); }
+    let data: serde_json::Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+    if data["schema"] != "aus.workspace.1" || !data["values"].is_object() {
+        return Err("Invalid workspace".into());
+    }
+    crate::portable::atomic_write(&paths.settings_dir.join("workspace.json"), content.as_bytes())
 }

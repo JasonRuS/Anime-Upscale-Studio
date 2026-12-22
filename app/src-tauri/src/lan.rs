@@ -48,13 +48,19 @@ pub struct LanInfo {
 }
 
 fn private_lan_ip() -> Option<Ipv4Addr> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    // UDP connect selects the route without sending a packet.
-    socket.connect("192.168.1.1:80").ok()?;
-    match socket.local_addr().ok()?.ip() {
-        std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
-        _ => None,
-    }
+    // Restrict pairing to an up physical adapter with a gateway. Fail closed
+    // if Windows only reports virtual, VPN or link-local interfaces.
+    let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot")?)
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let script = r#"Get-NetAdapter -Physical | Where-Object Status -eq Up | ForEach-Object {
+        Get-NetIPConfiguration -InterfaceIndex $_.ifIndex
+    } | Where-Object IPv4DefaultGateway | Sort-Object { $_.NetIPv4Interface.InterfaceMetric } |
+        ForEach-Object { $_.IPv4Address.IPAddress }"#;
+    let output = crate::proc::std_command(&shell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script]).output().ok()?;
+    if !output.status.success() { return None; }
+    String::from_utf8_lossy(&output.stdout).lines()
+        .filter_map(|line| line.trim().parse::<Ipv4Addr>().ok()).find(Ipv4Addr::is_private)
 }
 
 #[cfg(windows)]

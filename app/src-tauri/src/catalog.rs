@@ -41,7 +41,8 @@ pub async fn episode_details(files: Vec<String>) -> BTreeMap<String, Episode> {
                 if f.take(262144).read_to_string(&mut xml).await.is_ok() {
                     row.title = text(&xml, "title")
                         .unwrap_or("")
-                        .replace("&amp;", "&")
+                        .replace("&lt;", "<").replace("&gt;", ">")
+                        .replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
                         .chars()
                         .take(180)
                         .collect();

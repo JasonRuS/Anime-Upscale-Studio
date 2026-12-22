@@ -298,6 +298,8 @@ fn main() {
             director::capture_result,
             commands::screening_tracks,
             commands::read_preferences,
+            commands::read_workspace,
+            commands::save_workspace,
             commands::replace_user_profiles,
             commands::export_split_video,
             commands::inspect_output_file,

@@ -1,3 +1,4 @@
+import { fp8AvailableFor } from "../lib/backend";
 import { GlassSelect } from "./GlassSelect";
 import { useSelectedRenderPlan } from "../lib/renderResult";
 import { Fragment, useMemo, useState } from "react";
@@ -132,11 +133,7 @@ export function ModelSection() {
       ? targetGpu.vendor === "nvidia" && Number(targetGpu.compute_cap ?? 0) >= 8.9
       : hardware.gpus.some((g) => g.vendor === "nvidia" && Number(g.compute_cap ?? 0) >= 8.9),
   );
-  const fp8Available =
-    fp8SupportedGpu &&
-    settings.native_kernels &&
-    settings.backend !== "vulkan" &&
-    settings.backend !== "directml";
+  const fp8Available = fp8AvailableFor(settings, fp8SupportedGpu);
 
   return (
     <section className="panel" aria-labelledby="sec-model-title">
@@ -575,7 +572,7 @@ export function ModelSection() {
           )}
         </div>
 
-        {/* Held-frame reuse (aji v0.33) */}
+        {/* Held-frame reuse */}
         <div className="ledger-row field">
           <div className="field-head" style={{ flexWrap: "wrap" }}>
             <label className="check-row">
@@ -627,7 +624,7 @@ export function ModelSection() {
           </span>
         </div>
 
-        {/* FP8 SPANF3 acceleration (aji v0.33.0, RTX 40 / RTX 50) */}
+        {/* FP8 SPANF3 acceleration (RTX 40 / RTX 50) */}
         <div className="ledger-row field">
           <div className="field-head" style={{ flexWrap: "wrap" }}>
             <label className="check-row">
@@ -646,7 +643,6 @@ export function ModelSection() {
                 )}
               </span>
             </label>
-            <span className="tag tag-gold">{tr("Новое в v0.33", "New in v0.33")}</span>
           </div>
           <span className="field-hint">
             {!fp8SupportedGpu
@@ -656,8 +652,8 @@ export function ModelSection() {
                 )
               : !fp8Available
                 ? tr(
-                    "Для активации FP8 включите нативные GPU-ядра и выберите бэкенд «Авто» или «TensorRT».",
-                    "Enable Native GPU Kernels and select Auto or TensorRT backend to unlock FP8 acceleration.",
+                    "Для FP8 выберите CUDA или включите нативные ядра в режиме «Авто» или TensorRT.",
+                    "Select CUDA or enable native GPU kernels with Auto or TensorRT to use FP8.",
                   )
                 : tr(
                     "Выполняет свёрточное ядро SPANF3 моделей HD V3.1 (Balanced и Performance) в формате FP8 на тензорных ядрах Ada / Blackwell, ускоряя 4K-апскейл на треть.",

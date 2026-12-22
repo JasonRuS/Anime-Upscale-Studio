@@ -193,7 +193,7 @@ pub async fn send_completion_webhooks(
     };
 
     let client = reqwest::Client::builder()
-        .user_agent("AnimeUpscaleStudio/1.1")
+        .user_agent(concat!("AnimeUpscaleStudio/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
@@ -219,7 +219,7 @@ pub async fn send_completion_webhooks(
         match res {
             Ok(r) if r.status().is_success() => sent_targets.push("Telegram"),
             Ok(r) => errors.push(format!("Telegram HTTP {}", r.status().as_u16())),
-            Err(e) => errors.push(format!("Telegram: {e}")),
+            Err(e) => errors.push(format!("Telegram: {}", e.without_url())),
         }
     }
 
@@ -256,7 +256,7 @@ pub async fn send_completion_webhooks(
         match client.post(wh_url).header("Content-Type", ct).body(body).send().await {
             Ok(r) if r.status().is_success() => sent_targets.push("Discord"),
             Ok(r) => errors.push(format!("Discord HTTP {}", r.status().as_u16())),
-            Err(e) => errors.push(format!("Discord: {e}")),
+            Err(e) => errors.push(format!("Discord: {}", e.without_url())),
         }
     }
 

@@ -1,7 +1,7 @@
 {
   "name": "anime-upscale-studio",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "type": "module",
   "scripts": {
     "dev": "vite --configLoader native",
@@ -18,9 +18,7 @@
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-dialog": "^2.8.4",
     "@tauri-apps/plugin-opener": "^2.7.3",
-    "lottie-web": "5.13.0",
     "motion": "^14.14.0",
-    "ola": "1.2.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

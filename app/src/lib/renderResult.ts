@@ -2,12 +2,17 @@ import { useMemo } from "react";
 import { useStudioStore } from "../stores/studioStore";
 import { computeChainLocal, reduceFraction } from "./format";
 
-export function useRenderResult() {
-  const media = useStudioStore((s) => s.media[s.selectedIdx]);
+import type {FilePlanView,MediaInfo} from "../types";
+
+export function useRenderResult(batch?:{media?:MediaInfo;plan?:FilePlanView;planning:boolean}) {
+  const selected = useStudioStore((s) => s.media[s.selectedIdx]);
+  const media = batch ? batch.media : selected;
   const render = useStudioStore((s) => s.render);
   const models = useStudioStore((s) => s.models);
-  const planning = useStudioStore((s) => s.planning);
-  const activePlan = useSelectedRenderPlan();
+  const pending = useStudioStore((s) => s.planning);
+  const current = useSelectedRenderPlan();
+  const planning = batch ? batch.planning : pending;
+  const activePlan = batch ? batch.plan : current;
 
   const width = media?.video?.width ?? 1920;
   const height = media?.video?.height ?? 1080;

@@ -33,6 +33,14 @@ function Assert-FileHash($Path, $Hash) {
   }
 }
 
+function Add-SourceHook([string]$Text, [string]$Anchor, [string]$Replacement) {
+  $index = $Text.IndexOf($Anchor, [StringComparison]::Ordinal)
+  if ($index -lt 0 -or $index -ne $Text.LastIndexOf($Anchor, [StringComparison]::Ordinal)) {
+    throw "Expected exactly one preview hook anchor: $Anchor"
+  }
+  return $Text.Remove($index, $Anchor.Length).Insert($index, $Replacement)
+}
+
 function Invoke-BuildTool($Tool, $Arguments) {
   & (Join-Path $LlvmBin $Tool) @Arguments
   if ($LASTEXITCODE -ne 0) { throw "$Tool failed with exit code $LASTEXITCODE" }
@@ -58,11 +66,11 @@ try {
   }
 
   $source = (Get-Content -Raw -LiteralPath $encode).Replace("`r`n", "`n")
-  $source = $source.Replace('#include "aji.h"', "#include `"aji.h`"`n#include `"texture_export.h`"")
-  $source = $source.Replace('    int64_t          preview_at;', "    void *studio_texture_channel;`n    int64_t          preview_at;")
-  $source = $source.Replace('    if (c->o.preview) {', "    studio_preview_export_frame(c->studio_texture_channel, to_encode, av_gettime_relative());`n    if (c->o.preview) {")
-  $source = $source.Replace("static void cleanup(enc_ctx *c)`n{", "static void cleanup(enc_ctx *c)`n{`n    studio_preview_export_close(c->studio_texture_channel);")
-  $source = $source.Replace('    enc_ctx c = {0};', "    enc_ctx c = {0};`n    c.studio_texture_channel = studio_preview_export_open(getenv(`"STUDIO_D3D11_PREVIEW`"));")
+  $source = Add-SourceHook $source '#include "aji.h"' "#include `"aji.h`"`n#include `"texture_export.h`""
+  $source = Add-SourceHook $source '    int64_t          preview_at;' "    void *studio_texture_channel;`n    int64_t          preview_at;"
+  $source = Add-SourceHook $source '    if (c->o.preview) {' "    studio_preview_export_frame(c->studio_texture_channel, to_encode, av_gettime_relative());`n    if (c->o.preview) {"
+  $source = Add-SourceHook $source "static void cleanup(enc_ctx *c)`n{" "static void cleanup(enc_ctx *c)`n{`n    studio_preview_export_close(c->studio_texture_channel);"
+  $source = Add-SourceHook $source '    enc_ctx c = {0};' "    enc_ctx c = {0};`n    c.studio_texture_channel = studio_preview_export_open(getenv(`"STUDIO_D3D11_PREVIEW`"));"
   [IO.File]::WriteAllText("$build/studio_encode.c", $source)
   Copy-Item -LiteralPath (Join-Path $Upstream 'src/utf8-argv.manifest') -Destination "$build/utf8-argv.manifest"
   Push-Location $build

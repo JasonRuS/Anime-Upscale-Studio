@@ -801,7 +801,7 @@ pub fn try_run_headless_cli() -> Option<i32> {
     impl Drop for CliScratch {
         fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
     }
-    let scratch = paths.data.join("cli-temp").join(uuid::Uuid::new_v4().to_string());
+    let scratch = paths.effective_temp(&app_cfg.custom_temp_dir).join(uuid::Uuid::new_v4().to_string());
     if let Err(error) = fs::create_dir_all(&scratch) {
         eprintln!("{}: {error}", scratch.display());
         return Some(2);
@@ -885,6 +885,22 @@ pub(crate) async fn run_cli_single(
     approved_tracks: Option<&crate::passthrough::PreparedTracks>,
     engine_log: Option<&Path>,
 ) -> Result<(), String> {
+    run_cli_cancellable(paths,hw,render,app_cfg,media,plan,final_out,approved_tracks,
+        engine_log,Arc::new(AtomicBool::new(false))).await
+}
+
+pub(crate) async fn run_cli_cancellable(
+    paths: &PortablePaths,
+    hw: &crate::hw::Hardware,
+    render: &RenderSettings,
+    app_cfg: &settings::AppSettings,
+    media: &probe::MediaInfo,
+    plan: &engine::Plan,
+    final_out: &Path,
+    approved_tracks: Option<&crate::passthrough::PreparedTracks>,
+    engine_log: Option<&Path>,
+    stop: Arc<AtomicBool>,
+) -> Result<(), String> {
     let en = settings::is_english(&app_cfg.language);
     if let Some(parent) = final_out.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -892,6 +908,7 @@ pub(crate) async fn run_cli_single(
     let id = uuid::Uuid::new_v4().to_string();
     let ext = final_out.extension().unwrap_or_default().to_string_lossy();
     let partial = final_out.with_file_name(format!(".aus-{id}.partial.{ext}"));
+    if stop.load(std::sync::atomic::Ordering::SeqCst) { return Err("cancelled".into()); }
     let orig_input = PathBuf::from(&media.path);
 
     if media.is_cbz {
@@ -928,56 +945,25 @@ pub(crate) async fn run_cli_single(
         Some(tokio::task::spawn_blocking(move || crate::passthrough::preflight(&p, &r, &m, approved.as_ref(), en))
             .await.map_err(|e| e.to_string())??)
     } else { None };
-    let trim_active = render.trim_enabled && (render.trim_start_sec > 0.001 || render.trim_end_sec > 0.001);
+    let multi = render.trim_enabled && !render.multi_trim_ranges.is_empty();
+    let trim_active = multi || (render.trim_enabled && (render.trim_start_sec > 0.001 || render.trim_end_sec > 0.001));
     let tonemap_active = render.color_mode == "tonemap_sdr" && engine::is_hdr_media(media);
     let (raw_sw, raw_sh) = media.video.as_ref().map(|v| (v.width, v.height)).unwrap_or((0, 0));
     let orig_crop_opt = engine::effective_crop_rect(render, raw_sw, raw_sh);
     let crop_active = orig_crop_opt.is_some();
     let restore_active = jobs::has_active_restore(render);
-    let orig_trim_offset_sec = if trim_active { render.trim_start_sec.max(0.0) } else { 0.0 };
+    let dims = orig_crop_opt.map(|(w,h,_,_)| (w,h)).unwrap_or((raw_sw,raw_sh));
+    let descale = crate::wave5::effective_descaling_dims(render.descaling_height, dims.0, dims.1);
+    let credit_mask = descale.filter(|_| render.protect_1080p_credits && !multi && !media.is_sequence)
+        .map(|size| (size, dims, orig_crop_opt));
+    let orig_trim_offset_sec = if trim_active && !multi { render.trim_start_sec.max(0.0) } else { 0.0 };
     let pre_mkv = paths.temp.join(format!("cli_{id}.pre.mkv"));
 
     let (stage_input, work_media, stage_settings, work_plan) =
-        if trim_active || tonemap_active || crop_active || restore_active {
-            let pre_filtered = tonemap_active || crop_active || restore_active;
-            let mut pre_args: Vec<String> = vec![
-                "-hide_banner".into(),
-                "-loglevel".into(),
-                "error".into(),
-                "-y".into(),
-            ];
-            jobs::add_pre_stage_input(&mut pre_args, &orig_input,
-                trim_active.then_some((render.trim_start_sec, render.trim_end_sec)));
-            pre_args.extend([
-                "-map".into(),
-                "0:V:0".into(),
-                "-map_metadata".into(),
-                "0".into(),
-                "-map_chapters".into(),
-                "-1".into(),
-            ]);
-            if pre_filtered {
-                let mut full_vfs = jobs::pre_vf_parts_ex(render, media, tonemap_active, true);
-                full_vfs.push(if render.encode.pix_fmt.starts_with("yuv444") {
-                    "format=yuv444p10le".into()
-                } else {
-                    "format=yuv420p10le".into()
-                });
-                pre_args.extend([
-                    "-vf".into(),
-                    full_vfs.join(","),
-                ]);
-            }
-            pre_args.extend([
-                "-fps_mode:v:0".into(), "passthrough".into(), "-c:v".into(), "ffv1".into(),
-                "-level".into(), "3".into(),
-                pre_mkv.to_string_lossy().into_owned(),
-            ]);
-            let pre_res = proc::command(&paths.ffmpeg_exe()).args(&pre_args).output().await.map_err(|e| e.to_string())?;
-            if !pre_res.status.success() {
-                let _ = fs::remove_file(&pre_mkv);
-                return Err(String::from_utf8_lossy(&pre_res.stderr).trim().to_string());
-            }
+        if media.is_sequence || trim_active || tonemap_active || crop_active || restore_active || descale.is_some() {
+            let pre_filtered = tonemap_active || crop_active || restore_active || descale.is_some();
+            jobs::run_pre_stage(None, en, paths, &orig_input, &pre_mkv, render, media, trim_active,
+                tonemap_active, &stop).await?;
             let mut probed = probe::probe(&paths.ffprobe_exe(), &pre_mkv, en).map_err(|e| {
                 let _ = fs::remove_file(&pre_mkv);
                 e
@@ -987,6 +973,13 @@ pub(crate) async fn run_cli_single(
             probed.attached_pics = media.attached_pics;
 
             let mut st_set = render.clone();
+            st_set.multi_trim_ranges.clear();
+            st_set.descaling_height = 0;
+            st_set.internal_force_ffv1 = credit_mask.is_some();
+            if trim_active && st_set.rife.exclude_enabled {
+                st_set.rife.exclude_start_sec = (st_set.rife.exclude_start_sec - orig_trim_offset_sec).max(0.0);
+                st_set.rife.exclude_end_sec = (st_set.rife.exclude_end_sec - orig_trim_offset_sec).max(0.0);
+            }
             st_set.trim_enabled = false;
             st_set.trim_start_sec = 0.0;
             st_set.trim_end_sec = 0.0;
@@ -1008,12 +1001,15 @@ pub(crate) async fn run_cli_single(
         && engine::uses_external_interpolation(&stage_settings);
     let interpolation = if external {
         println!("    {}", engine::interpolation_name(&stage_settings));
-        let zones: Vec<_> = engine::effective_rife_exclude_zones(render, media).into_iter()
+        let raw = engine::effective_rife_exclude_zones(render, media);
+        let zones: Vec<_> = if multi {
+            engine::project_interpolation_zones(&raw, &engine::effective_trim_segments(render, media.duration_ms.unwrap_or(0) as f64 / 1000.0))
+        } else { raw.into_iter()
             .filter_map(|(start, end)| {
                 let start = (start - orig_trim_offset_sec).max(0.0);
                 let end = (end - orig_trim_offset_sec).max(0.0);
                 (end > start).then_some((start, end))
-            }).collect();
+            }).collect() };
         Some(crate::vsdrba::InterpolationScript::new(
             paths, &stage_input, &format!("cli_{id}"), &stage_settings,
             &zones,
@@ -1026,8 +1022,9 @@ pub(crate) async fn run_cli_single(
     let mut stream_cfg = app_cfg.clone();
     if external { stream_cfg.decoder = "cpu".into(); }
     let conf = paths.temp.join(format!("cli_{id}.conf"));
-    fs::write(&conf, engine::conf_ini(&stage_settings, app_cfg, &work_media, &work_plan.backend)).map_err(|e| e.to_string())?;
-    let aji_out = if work_plan.needs_remux {
+    fs::write(&conf, engine::conf_ini(&stage_settings, app_cfg, &work_media, &work_plan.backend, work_plan.native_fp8)).map_err(|e| e.to_string())?;
+    let force_remux = work_plan.needs_remux || external || credit_mask.is_some();
+    let aji_out = if force_remux {
         paths.temp.join(format!("cli_{id}.aji.mkv"))
     } else {
         partial.clone()
@@ -1041,7 +1038,7 @@ pub(crate) async fn run_cli_single(
         aji_input,
         &aji_out,
         &conf,
-        work_plan.needs_remux,
+        force_remux,
     );
 
     crate::components::require_runtime(&paths.aji_exe(), en)?;
@@ -1058,7 +1055,17 @@ pub(crate) async fn run_cli_single(
     if let Some(stdout) = child.stdout.take() {
         use tokio::io::{AsyncBufReadExt, BufReader};
         let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(l)) = lines.next_line().await {
+        loop {
+            let l = tokio::select! {
+                line = lines.next_line() => match line { Ok(Some(l)) => l, _ => break },
+                _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {
+                    if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                        let _ = child.start_kill();
+                        break;
+                    }
+                    continue;
+                }
+            };
             if let Some(p) = jobs::parse_progress(&l) {
                 if p.phase == "encode" && p.frame % 48 == 0 {
                     println!("    frame {}/{} ({:.1} fps, {}%)", p.frame, p.total, p.fps, p.pct);
@@ -1066,7 +1073,13 @@ pub(crate) async fn run_cli_single(
             }
         }
     }
-    let st = child.wait().await.map_err(|e| e.to_string())?;
+    let st = loop {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) { let _ = child.start_kill(); }
+        tokio::select! {
+            result = child.wait() => break result.map_err(|e| e.to_string())?,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(100)) => {}
+        }
+    };
     let input_status = if let Some(mut stream) = pipe {
         if !st.success() { let _ = stream.child.start_kill(); }
         stream.finish().await
@@ -1086,7 +1099,7 @@ pub(crate) async fn run_cli_single(
         return result;
     }
 
-    if work_plan.needs_remux {
+    if force_remux {
         let mid = probe::probe(&paths.ffprobe_exe(), &aji_out, en)?;
         let post_vfs = jobs::post_video_filters(paths, &stage_settings);
         let combined_vf = if post_vfs.is_empty() { None } else { Some(post_vfs.join(",")) };
@@ -1100,7 +1113,7 @@ pub(crate) async fn run_cli_single(
             let args = jobs::remux_args(
                 &stage_settings, &work_media, &mid, &work_plan, combined_vf.as_deref(),
                 &aji_out, &orig_input, manifest.as_ref(), &paths.ffprobe_exe(),
-                orig_trim_offset_sec, trim_dur_opt, None, &partial,
+                orig_trim_offset_sec, trim_dur_opt, credit_mask, &partial,
             )?;
             proc::command(&paths.ffmpeg_exe()).args(&args).output().await.map_err(|e| e.to_string())
         }.await;

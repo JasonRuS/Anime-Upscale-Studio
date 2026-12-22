@@ -133,15 +133,21 @@ impl PortablePaths {
     /// Clean leftover temporary/preview files from any unclean exit and prune expired logs.
     /// Preserves active `chunks_*` checkpoint directories in `temp` (up to 7 days)
     /// so interrupted `chunked_resume` movie jobs can resume cleanly on next launch.
+    pub fn configured(&self) -> Self {
+        self.with_effective_temp(&crate::settings::load(self).custom_temp_dir)
+    }
+
     pub fn cleanup_startup(&self, keep_logs_days: u32) {
         let now = SystemTime::now();
         let chunk_ttl = Duration::from_secs(7 * 86_400);
-        for dir in [&self.temp, &self.previews] {
+        let temp = self.configured().temp;
+        for dir in [&temp, &self.previews] {
             if let Ok(rd) = fs::read_dir(dir) {
                 for e in rd.flatten() {
+                    if e.file_name() == ".aus-owner" || !e.file_type().is_ok_and(|t| t.is_file() || t.is_dir()) { continue; }
                     let p = e.path();
                     if p.is_dir() {
-                        let is_fresh_chunks = dir == &self.temp
+                        let is_fresh_chunks = dir == &temp
                             && p.file_name()
                                 .and_then(|n| n.to_str())
                                 .is_some_and(|n| n.starts_with("chunks_"))
@@ -241,11 +247,20 @@ impl PortablePaths {
     pub fn effective_temp(&self, custom_temp_dir: &str) -> PathBuf {
         let trimmed = custom_temp_dir.trim();
         if !trimmed.is_empty() {
-            let cand = PathBuf::from(trimmed);
-            if fs::create_dir_all(&cand).is_ok() {
-                let probe = cand.join(".aus-temp-probe");
-                if fs::write(&probe, b"ok").is_ok() {
-                    let _ = fs::remove_file(&probe);
+            // Never enumerate the user's chosen directory for deletion. Only use
+            // our own marked, per-installation child, never a pre-existing link.
+            use sha2::{Digest, Sha256};
+            let key = hex::encode(Sha256::digest(self.root.to_string_lossy().as_bytes()));
+            let cand = PathBuf::from(trimmed).join(format!("AnimeUpscaleStudio-{}", &key[..16]));
+            let marker = cand.join(".aus-owner");
+            if fs::create_dir_all(trimmed).is_ok() && fs::create_dir(&cand).is_ok() {
+                let _ = fs::write(&marker, &key);
+            }
+            if fs::symlink_metadata(&cand).is_ok_and(|m| m.is_dir() && !m.is_symlink())
+                && fs::read_to_string(&marker).is_ok_and(|v| v == key) {
+                let probe = cand.join(uuid::Uuid::new_v4().to_string());
+                if fs::File::create_new(&probe).is_ok() {
+                    let _ = fs::remove_file(probe);
                     return cand;
                 }
             }
@@ -262,7 +277,7 @@ impl PortablePaths {
 
     /// Bytes occupied by TensorRT compiled engines, previews, and temp files.
     pub fn cache_bytes(&self) -> u64 {
-        let mut sum = dir_bytes(&self.cache) + dir_bytes(&self.previews) + dir_bytes(&self.temp);
+        let mut sum = dir_bytes(&self.cache) + dir_bytes(&self.previews) + dir_bytes(&self.configured().temp);
         for dir in [&self.models, &self.rife_models, &self.models.join("custom")] {
             if let Ok(rd) = fs::read_dir(dir) {
                 for e in rd.flatten() {
@@ -279,9 +294,10 @@ impl PortablePaths {
     /// Remove GPU-compiled TensorRT engines, previews, and leftover temp files.
     pub fn clear_caches(&self) -> Result<u64, String> {
         let mut freed = 0u64;
-        for dir in [&self.cache, &self.previews, &self.temp] {
+        for dir in [&self.cache, &self.previews, &self.configured().temp] {
             if let Ok(rd) = fs::read_dir(dir) {
                 for e in rd.flatten() {
+                    if e.file_name() == ".aus-owner" || !e.file_type().is_ok_and(|t| t.is_file() || t.is_dir()) { continue; }
                     let p = e.path();
                     if p.is_file() {
                         let len = e.metadata().map(|m| m.len()).unwrap_or(0);
@@ -447,4 +463,26 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+}
+
+#[test]
+fn custom_temp_preserves_other_files() {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let p=PortablePaths::resolve_at(dir.clone());
+    let user=dir.join("shared");
+    fs::create_dir_all(&user).unwrap();
+    let mut cfg=crate::settings::AppSettings::default();
+    cfg.custom_temp_dir=user.to_string_lossy().to_string();
+    crate::settings::save(&p,&cfg).unwrap();
+    fs::write(user.join("mine.mkv"),b"keep").unwrap();
+    let own=p.configured().temp.join("probe.mkv");
+    assert!(own.starts_with(&user));
+    fs::write(&own,b"tmp").unwrap();
+    p.cleanup_startup(7);
+    assert!(!own.exists());
+    fs::write(&own,b"tmp").unwrap();
+    p.clear_caches().unwrap();
+    assert!(!own.exists());
+    assert_eq!(fs::read(user.join("mine.mkv")).unwrap(), b"keep");
+    let _=fs::remove_dir_all(dir);
 }

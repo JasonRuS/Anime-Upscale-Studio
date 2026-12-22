@@ -466,6 +466,7 @@ export interface RenderSegment {
 
 export interface Job {
   resume_status?: FilePlanView["resume_status"];
+  output_warning?: string | null;
   verified_output?: {width:number;height:number;fps:number;audio:number;subtitles:number;chapters:number;attachments:number;deep:boolean} | null;
   id: string;
   input: string;

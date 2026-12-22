@@ -1,3 +1,4 @@
+import { readPreference, writePreference, savePreference } from "../lib/storage";
 import {AuditSchedule} from "./AutoAudit";
 import {CatalogLink,type Catalog} from "./Catalog";
 import {Remaster} from "./Director";
@@ -12,7 +13,7 @@ import {MediaCover} from "./MediaCover";
 
 type Project={title:string;cover:MediaInfo;paths:string[];render:RenderSettings;date:number};
 function library():Project[]{
-  try{return JSON.parse(localStorage.getItem("desk.projects")||"[]")}catch{return []}
+  try{const data=JSON.parse(readPreference("desk.projects")||"[]");return Array.isArray(data)?data:[]}catch{return []}
 }
 function Artwork({media}:{media:MediaInfo}){
   const [art,setArt]=useState<string>(),[hover,setHover]=useState(false);
@@ -79,7 +80,8 @@ export function ProjectShelf(){
       <Seasons catalog={catalog} project={p} open={p=>{if(!probing)void restore(p)}}/>
       <button className="btn btn-ghost btn-sm" onClick={()=>{
         const next=list.filter(item=>item!==p);
-        localStorage.setItem("desk.projects",JSON.stringify(next));setList(next);
+        if(savePreference("desk.projects",JSON.stringify(next)))setList(next);
+        else setError(tr("Не удалось сохранить список проектов","Could not save project list"));
       }}>{tr("Убрать из списка","Remove from list")}</button>
     </article>)}</div>
     {error&&<p role="alert">{error}</p>}
@@ -122,7 +124,7 @@ export function Laboratory({media,onReview}:{media:MediaInfo;onReview?:()=>void}
   function saveProject(){
     try{
       const data={title:title.trim(),cover:media,paths:items.map(m=>m.path),render,date:Date.now()};
-      localStorage.setItem("desk.projects",JSON.stringify([data,...library()]));
+      writePreference("desk.projects",JSON.stringify([data,...library()]));
       setMessage(tr("Проект сохранён на экране импорта","Project saved on the import screen"));
     }catch{setMessage(tr("Недостаточно места в библиотеке","Project library storage is full"))}
   }
@@ -196,13 +198,13 @@ export function Activity(){
   </div>
 }
 
-export function Walkthrough(){
+export function Walkthrough({onOpen}:{onOpen:()=>void}){
   const {tr}=useI18n();
   const [step,setStep]=useState(0);
   const steps=[tr("Откройте серию или перетащите папку. Для нескольких серий выберите общий профиль.","Open an episode or drop a folder. Choose a shared profile for multiple files."),
     tr("Нажмите на обложку. В предпросмотре выберите «Сетка 2×2», чтобы увидеть разницу между моделями.","Click the cover and use the 2×2 grid to compare models."),
     tr("Сверьте размер и дорожки в сводке, запустите обработку. В очереди откройте «Сравнить в движении».","Check size and tracks, start rendering, then open motion comparison in the queue.")];
   return <details className="desk-lab"><summary>{tr("Первая серия за три шага","First episode in three steps")}</summary>
-    <p>{step+1} / 3 — {steps[step]}</p><button className="btn btn-secondary btn-sm" onClick={()=>step===2?document.querySelector<HTMLButtonElement>(".source-actions .btn-primary")?.click():setStep(step+1)}>{step===2?tr("Открыть файл","Open file"):tr("Далее","Next")}</button>
+    <p>{step+1} / 3 — {steps[step]}</p><button className="btn btn-secondary btn-sm" onClick={()=>step===2?onOpen():setStep(step+1)}>{step===2?tr("Открыть файл","Open file"):tr("Далее","Next")}</button>
     {step>0&&<button className="btn btn-ghost btn-sm" onClick={()=>setStep(step-1)}>{tr("Назад","Back")}</button>}</details>;
 }

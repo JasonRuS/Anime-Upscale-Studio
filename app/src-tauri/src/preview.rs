@@ -1,5 +1,5 @@
 //! Real neural before/after preview through `aji_encode --preview-session`.
-//! Protocol (encode.c, v0.23.1): commands on stdin `frame <id> <sec> [width]`,
+//! Protocol (encode.c): commands on stdin `frame <id> <sec> [width]`,
 //! `quit`; stdout text lines `READY duration=<ms> width= height= fps=n/d`,
 //! `FRAME id= pts=<ms> src=<bytes> out=<bytes>` followed by the two JPEGs
 //! (source first; src may be 0), `END id=`; PROGRESS lines while an engine

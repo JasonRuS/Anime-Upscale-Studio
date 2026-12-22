@@ -1,3 +1,4 @@
+import { readPreference, writePreference } from "../lib/storage";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useI18n } from "../i18n";
@@ -22,10 +23,10 @@ type Timing={signature:string;backend:string;ms:number;date:number};
 function recordProbe(signature:string,report:ProbeResult) {
   const cutoff=Date.now()-30*86400000;
   try {
-    const rows:Timing[]=JSON.parse(localStorage.getItem("aus.probeTimes")||"[]");
+    const rows:Timing[]=JSON.parse(readPreference("aus.probeTimes")||"[]");
     const updated=[{signature,backend:report.backend,ms:report.elapsed_ms,date:Date.now()},
       ...rows.filter(r=>r.date>cutoff && (r.signature!==signature||r.backend!==report.backend))].slice(0,40);
-    localStorage.setItem("aus.probeTimes",JSON.stringify(updated));
+    writePreference("aus.probeTimes",JSON.stringify(updated));
     const same=updated.filter(r=>r.signature===signature && r.ms>0);
     return same.length>1 ? same.sort((a,b)=>a.ms-b.ms)[0] : undefined;
   } catch { return undefined; }

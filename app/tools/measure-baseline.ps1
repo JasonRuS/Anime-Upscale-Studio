@@ -1,4 +1,4 @@
-param([string]$Runtime = "$PSScriptRoot/../../release/v1.5.0/Full/AnimeUpscaleStudio",
+param([string]$Runtime = "$PSScriptRoot/../../release/v$((Get-Content -Raw -LiteralPath "$PSScriptRoot/../src-tauri/tauri.conf.json" | ConvertFrom-Json).version)/Full/AnimeUpscaleStudio",
       [string]$Output = "$PSScriptRoot/../qa/fixtures")
 $ErrorActionPreference = 'Stop'
 $engine = Join-Path $Runtime 'data/components/engine'

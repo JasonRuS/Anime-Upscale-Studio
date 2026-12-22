@@ -1,5 +1,5 @@
 param([Parameter(Mandatory=$true)][string]$Candidate,
- [string]$Reference="$PSScriptRoot/../../release/v1.5.0/Full/AnimeUpscaleStudio",
+ [Parameter(Mandatory=$true)][string]$Reference,
  [string]$Target="$PSScriptRoot/../qa/bench")
 $ErrorActionPreference='Stop'
 $root=Join-Path $Target ([Guid]::NewGuid().ToString("N"))

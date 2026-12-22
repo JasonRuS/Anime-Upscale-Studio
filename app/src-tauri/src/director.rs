@@ -24,10 +24,6 @@ static STOP_AUDIT: LazyLock<tokio::sync::watch::Sender<u64>> =
 pub fn cancel_audit() {
     STOP_AUDIT.send_modify(|x| *x = x.wrapping_add(1))
 }
-async fn inspect<T>(f: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
-    let mut stop = STOP.subscribe();
-    tokio::select! {r=f=>r,_=stop.changed()=>Err("Cancelled".into())}
-}
 fn done(q: &Queue, id: &str) -> Result<Job, String> {
     q.jobs
         .lock()
@@ -37,8 +33,8 @@ fn done(q: &Queue, id: &str) -> Result<Job, String> {
         .cloned()
         .ok_or("Missing output".into())
 }
-async fn map(ff: &Path, file: &Path, duration: f64) -> Result<Vec<lab::Reading>, String> {
-    let cuts = lab::cuts(ff, file, &AtomicBool::new(false))
+async fn map(ff: &Path, file: &Path, duration: f64, temp: &Path, cancel: &AtomicBool) -> Result<Vec<lab::Reading>, String> {
+    let cuts = lab::cuts(ff, file, cancel)
         .await?
         .unwrap_or_default();
     let step = (duration / 299.).max(30.);
@@ -57,11 +53,11 @@ async fn map(ff: &Path, file: &Path, duration: f64) -> Result<Vec<lab::Reading>,
         }
     }
     let mut rows = Vec::new();
-    for sec in points {
-        if let Some(mut r) = lab::read(ff, file, sec + 0.25).await {
-            r.sec = sec;
-            rows.push(r)
-        }
+    for batch in points.chunks(lab::BATCH) {
+        let times = batch.iter().map(|&sec| sec + 0.25).collect::<Vec<_>>();
+        let mut samples = lab::read_batch(ff, file, &times, temp, cancel).await?;
+        for sample in &mut samples { sample.sec -= 0.25; }
+        rows.extend(samples);
     }
     if rows.is_empty() {
         return Err("No samples".into());
@@ -77,7 +73,20 @@ pub async fn episode_map(
     if !Path::new(&file).is_file() || !seconds.is_finite() || seconds <= 0. || seconds > 14400. {
         return Err("Expected local video up to 4 h".into());
     }
-    inspect(map(&paths.ffmpeg_exe(), Path::new(&file), seconds)).await
+    let mut stop = STOP.subscribe();
+    let cancel = AtomicBool::new(false);
+    let ff = paths.ffmpeg_exe();
+    let temp = paths.configured().temp;
+    let task = map(&ff, Path::new(&file), seconds, &temp, &cancel);
+    tokio::pin!(task);
+    tokio::select! {
+        result = &mut task => result,
+        _ = stop.changed() => {
+            cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+            let _ = task.await;
+            Err("Cancelled".into())
+        }
+    }
 }
 
 #[derive(serde::Serialize, Debug, Default)]
@@ -378,7 +387,7 @@ async fn episode_fixture() {
     };
     let ff = std::path::PathBuf::from(std::env::var("STUDIO_FF").unwrap());
     let path = Path::new(&path);
-    let rows = map(&ff, path, 1440.).await.unwrap();
+    let rows = map(&ff, path, 1440., &std::env::temp_dir(), &AtomicBool::new(false)).await.unwrap();
     let result = decode(&ff, path, 24000. / 1001., 1, true).await.unwrap();
     println!("faces {}",rows.iter().map(|r|r.faces.len()).sum::<usize>());
     println!("director {} {result:?}", rows.len());
@@ -448,4 +457,29 @@ async fn audit_all_audio_tracks() {
     std::fs::remove_file(dst).unwrap();
     assert_eq!(ok.audio,2);
     assert!(missing.contains("#3"));
+}
+
+#[tokio::test]
+#[ignore = "requires FFmpeg and a local video of at least 25 seconds"]
+async fn episode_map_across_batches() {
+    let ff = std::path::PathBuf::from(std::env::var_os("STUDIO_FF").unwrap());
+    let src = std::env::var_os("STUDIO_RENDER_PROBE_VIDEO").unwrap();
+    let dir = std::env::temp_dir().join(format!("aus-map-{}",uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let _scratch = crate::render_probe::Scratch(dir.clone());
+    let video = dir.join("Эпизод.mkv");
+    let status = proc::command(&ff).args(["-nostdin","-v","error","-stream_loop","9","-i"])
+        .arg(src).args(["-map","0:V:0","-t","250","-c","copy"]).arg(&video).status().await.unwrap();
+    assert!(status.success());
+    let cancel = AtomicBool::new(false);
+    let rows = map(&ff,&video,250.,&dir,&cancel).await.unwrap();
+    assert!(rows.len()>lab::BATCH && rows.windows(2).all(|p| p[0].sec < p[1].sec));
+    println!("{} samples, {} FFmpeg processes including cut detection",rows.len(),1+rows.len().div_ceil(lab::BATCH));
+    let times = [0.25, 30., 60., 90., 120., 150., 180., 210.];
+    let (result,_) = tokio::join!(lab::read_batch(&ff,&video,&times,&dir,&cancel), async {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        cancel.store(true,std::sync::atomic::Ordering::SeqCst);
+    });
+    assert_eq!(result.unwrap_err(),"cancelled");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(),1);
 }

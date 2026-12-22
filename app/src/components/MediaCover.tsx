@@ -61,21 +61,8 @@ export function MediaCover({ media, job, large = false, animate=false }: { anima
     return () => { active = false; };
   }, [visible, rendering, key, job?.id, isOutput, media, sec, sequenceFps, width]);
 
-  function accent(img:HTMLImageElement){
-    if(!large||!img.closest(".smart-frame"))return;
-    const c=document.createElement("canvas");c.width=16;c.height=12;
-    const ctx=c.getContext("2d");if(!ctx)return;
-    ctx.drawImage(img,0,0,16,12);
-    const data=ctx.getImageData(0,0,16,12).data;
-    let x=0,y=0;
-    for(let i=0;i<data.length;i+=4){
-      x+=2*data[i]-data[i+1]-data[i+2];
-      y+=Math.sqrt(3)*(data[i+1]-data[i+2]);
-    }
-    if(Math.hypot(x,y)>30)document.documentElement.style.setProperty("--frame-hue",String(Math.round(Math.atan2(y,x)*180/Math.PI)));
-  }
   return <div ref={ref} className="media-cover" data-sequence={Boolean(media.is_sequence)} aria-hidden="true">
-    {image?.key === key ? <img onLoad={e=>accent(e.currentTarget)} src={image.url} alt="" draggable={false} onError={() => setImage(undefined)} />
+    {image?.key === key ? <img src={image.url} alt="" draggable={false} onError={() => setImage(undefined)} />
       : <StudioIcon name={media.is_sequence ? "sequence" : "render"} />}
   </div>;
 }

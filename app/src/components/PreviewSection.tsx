@@ -1,3 +1,4 @@
+import { useEffectEvent } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -1351,17 +1352,17 @@ export function PreviewSection({ active }: { active: boolean }) {
     void renderPreview(nextSec);
   };
 
-  useEffect(()=>{
-    if(!active||!activeMedia||activeMedia.is_image)return;
-    const onKey=(e:KeyboardEvent)=>{
+  const onFrameKey = useEffectEvent((e:KeyboardEvent)=>{
+      if(!active||!activeMedia||activeMedia.is_image)return;
       if(e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||e.repeat||loading||queueRunning)return;
       if((e.target as HTMLElement)?.closest("input,textarea,select,dialog,[contenteditable=true],[role=combobox],.clip-player"))return;
       if(e.code!=="Comma"&&e.code!=="Period")return;
       e.preventDefault();stepFrame(e.code==="Comma"?-1:1);
-    };
-    window.addEventListener("keydown",onKey);
-    return()=>window.removeEventListener("keydown",onKey);
   });
+  useEffect(()=>{
+    window.addEventListener("keydown",onFrameKey);
+    return()=>window.removeEventListener("keydown",onFrameKey);
+  }, []);
 
   const handleExportDemoVideo = async (animatedSwipe: boolean) => {
     if (!activeMedia || activeMedia.is_image) return;
@@ -2040,14 +2041,14 @@ export function PreviewSection({ active }: { active: boolean }) {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        disabled={wallpaperBusy || queueRunning}
-                        onClick={() => void handleHuntWallpapers()}
+                        disabled={!wallpaperBusy && queueRunning}
+                        onClick={() => wallpaperBusy ? void invoke("cancel_gpu_benchmark").catch(()=>{}) : void handleHuntWallpapers()}
                         title={tr(
                           "Автопоиск самых резких и красочных кадров серии с апскейлом в 4K PNG",
                           "Auto-find sharpest & most vibrant shots and upscale them to 4K PNG wallpapers",
                         )}
                       >
-                        {tr("Охота за 4K-обоями", "4K Wallpaper Hunter")}
+                        {wallpaperBusy ? tr("Отменить","Cancel") : tr("Охота за 4K-обоями", "4K Wallpaper Hunter")}
                       </button>
                       <button
                         type="button"

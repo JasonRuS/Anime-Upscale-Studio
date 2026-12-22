@@ -81,7 +81,7 @@ async fn ff(
     kill.assign(&child).map_err(|e| e.to_string())?;
     register_stage_pids(
         ctx.app,
-        Some(ctx.id),
+        ctx.id,
         kill.clone(),
         &child.id().into_iter().collect::<Vec<_>>(),
     );

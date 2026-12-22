@@ -3,7 +3,6 @@
 //! - #29 Standalone `NCOP` / `NCED` Chapter Extractor (`extract_oped_clips`)
 //! - #34 Pre-Flight Season Batch Matrix & Corruption Scanner (`preflight_batch_check`)
 //! - #35 1-Click Release Sheet Generator (`Markdown` / `BBCode` / `HTML`)
-//! - #37 Auto Audio-Sync Offset Finder (`find_audio_sync_offset` via RMS onset cross-correlation)
 //! - #38 Best-Frame 4K/8K Wallpaper Hunter (`hunt_best_wallpapers`)
 //! - #39 Seamless Loop Live Wallpaper Exporter (`Wallpaper Engine` + `Lively Wallpaper`)
 
@@ -163,9 +162,8 @@ pub fn optimize_crf_quality(
         "yuv420p"
     };
 
-    let mut chosen = (candidates[2], 6500u32, 0.988_f64, 43.0_f64, None::<f64>);
-    let mut any_measured = false;
-    let vmaf_goal = target_vmaf.filter(|&v| (70.0..=99.5).contains(&v));
+    let mut chosen = None;
+    let vmaf_goal = target_vmaf;
 
     for &q in candidates {
         let mut test_enc = render.encode.clone();
@@ -201,14 +199,8 @@ pub fn optimize_crf_quality(
             continue;
         }
         let sz = fs::metadata(&probe_out).map(|m| m.len()).unwrap_or(0);
-        // Scale estimated bitrate to target upscale area ratio
-        let src_area = media
-            .video
-            .as_ref()
-            .map(|v| (v.width.min(1920) * v.height.min(1080)).max(1) as f64)
-            .unwrap_or(2_073_600.0);
+        // Empirical estimate for an upscaled encode, independent of source dimensions.
         let scale_mult = if render.upscale_enabled { 2.4 } else { 1.0 };
-        let _ = src_area;
         let est_kbps = (((sz as f64 * 8.0) / 1000.0 / sample_dur_s) * scale_mult).round() as u32;
 
         let mut measured_vmaf: Option<f64> = None;
@@ -264,22 +256,17 @@ pub fn optimize_crf_quality(
                 "-",
             ])
             .output();
-        if let Ok(mo) = metric_out {
+        if let Some(mo) = metric_out.ok().filter(|o| o.status.success()) {
             let (ssim_opt, psnr_opt) = parse_ssim_psnr_stderr(&String::from_utf8_lossy(&mo.stderr));
-            let ssim = ssim_opt.unwrap_or(0.985);
-            let psnr = psnr_opt.unwrap_or(42.0);
-            let passes = match (vmaf_goal, measured_vmaf) {
-                (Some(tv), Some(mv)) => mv >= tv,
-                _ => ssim >= 0.985 && psnr >= 41.5,
-            };
-            if !any_measured || passes {
-                chosen = (q, est_kbps.max(400), ssim, psnr, measured_vmaf);
-                any_measured = true;
+            if let Some((ssim, psnr)) = accepted_metrics(ssim_opt, psnr_opt, vmaf_goal, measured_vmaf) {
+                chosen = Some((q, est_kbps.max(400), ssim, psnr, measured_vmaf));
             }
         }
     }
 
     let _ = fs::remove_dir_all(&work_dir);
+    let chosen = chosen.ok_or_else(|| if en { "No valid measurement met the quality target".to_string() }
+        else { "Нет успешных измерений, соответствующих заданному качеству".to_string() })?;
     let q_lbl = engine::quality_label(enc_name);
     let vmaf_tag = chosen.4.map(|v| format!("VMAF {v:.2}, ")).unwrap_or_default();
     let summary = if en {
@@ -346,18 +333,18 @@ pub fn extract_oped_clips(
         };
         fs::create_dir_all(&dst_dir).map_err(|e| e.to_string())?;
 
-        for (idx, (s0, s1, role)) in opeds.into_iter().enumerate() {
+        for (s0, s1, role) in opeds {
             if role == "Preview" {
                 continue;
             }
             let dur = (s1 - s0).max(1.0);
-            let out_file = dst_dir.join(format!("{stem} [{role}{}].mkv", if idx > 1 { format!("_{}", idx + 1) } else { String::new() }));
+            let out_file = clip_path(&dst_dir, &stem, &role);
             let res = proc::std_command(ffmpeg)
                 .args([
                     "-hide_banner",
                     "-loglevel",
                     "error",
-                    "-y",
+                    "-n",
                     "-ss",
                     &format!("{s0:.3}"),
                     "-t",
@@ -380,7 +367,8 @@ pub fn extract_oped_clips(
                 ])
                 .output()
                 .map_err(|e| e.to_string())?;
-            if res.status.success() && out_file.is_file() {
+            if !res.status.success() || !out_file.is_file() { return Err(String::from_utf8_lossy(&res.stderr).into_owned()); }
+            {
                 extracted.push(OpEdExtractItem {
                     source_file: m.file_name.clone(),
                     role: role.to_string(),
@@ -575,7 +563,7 @@ pub fn generate_release_sheet(
         return Err(if en { "Output file not found.".into() } else { "Готовый файл не найден.".into() });
     }
     let ffprobe = paths.ffprobe_exe();
-    let insp = crate::advisor::inspect_job_output(&ffprobe, Path::new(&job.input), out_path, en)?;
+    let insp = crate::advisor::inspect_job_output(&job, &ffprobe, Path::new(&job.input), out_path, en)?;
     let sha = sha256_file(out_path).unwrap_or_else(|_| "-".into());
     let size_mb = insp.output_bytes as f64 / 1_048_576.0;
     let file_title = out_path
@@ -626,6 +614,11 @@ pub fn generate_release_sheet(
         )),
         "html" => {
             use base64::Engine as _;
+            let escape = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;")
+                .replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;");
+            let file_title = escape(&file_title);
+            let models_str = escape(&models_str);
+            let quality_metrics = escape(&quality_metrics);
             let mut img_tag = String::new();
             let ff = paths.ffmpeg_exe();
             if ff.is_file() && !insp.is_image {
@@ -654,17 +647,17 @@ pub fn generate_release_sheet(
                  </dl></div></body></html>",
                 lang = if en { "en" } else { "ru" },
                 lbl_vid = if en { "Video" } else { "Видео" },
-                vid = insp.video_summary,
+                vid = escape(&insp.video_summary),
                 lbl_br = if en { "Video Bitrate" } else { "Видеобитрейт" },
                 avg = insp.avg_video_kbps,
                 peak = insp.peak_video_kbps,
                 lbl_aud = if en { "Audio Tracks" } else { "Аудиодорожки" },
-                aud = insp.audio_summary,
+                aud = escape(&insp.audio_summary),
                 lbl_sub = if en { "Subtitle Tracks" } else { "Субтитры" },
                 subs = insp.subs_count,
                 lbl_pipe = if en { "Studio Pipeline" } else { "Конвейер апскейла" },
-                summary = job.summary,
-                be = job.backend,
+                summary = escape(&job.summary),
+                be = escape(&job.backend),
                 lbl_qm = if en { "Metrics" } else { "Метрики" },
                 lbl_sz = if en { "Output Size" } else { "Размер файла" },
             ))
@@ -776,6 +769,7 @@ pub async fn hunt_best_wallpapers(
     media: &MediaInfo,
     count: usize,
     out_dir: &Path,
+    cancel: Arc<AtomicBool>,
 ) -> Result<WallpaperHuntResult, String> {
     let en = crate::settings::is_english(&app_cfg.language);
     let ffmpeg = paths.ffmpeg_exe();
@@ -801,9 +795,11 @@ pub async fn hunt_best_wallpapers(
 
     let mp = PathBuf::from(&media.path);
     let ff_cl = ffmpeg.clone();
+    let stop = cancel.clone();
     let winners = tokio::task::spawn_blocking(move || -> Vec<f64> {
         let mut scored: Vec<(f64, f64, [f32; 16])> = Vec::new();
         for i in 0..sample_n {
+            if stop.load(std::sync::atomic::Ordering::SeqCst) { break; }
             let ratio = 0.04 + 0.90 * ((i as f64 + 0.5) / sample_n as f64);
             let sec = (dur_s * ratio).clamp(0.1, (dur_s - 0.2).max(0.1));
             if let Ok(out) = proc::std_command(&ff_cl)
@@ -856,6 +852,7 @@ pub async fn hunt_best_wallpapers(
     .await
     .map_err(|e| e.to_string())?;
 
+    if cancel.load(std::sync::atomic::Ordering::SeqCst) { return Err("cancelled".into()); }
     if winners.is_empty() {
         return Err(if en {
             "Could not extract candidate frames from this video.".into()
@@ -887,11 +884,15 @@ pub async fn hunt_best_wallpapers(
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("Episode");
-    let cancel = Arc::new(AtomicBool::new(false));
+
+    let work_dir = paths.temp.join(format!("hunt_{}",uuid::Uuid::new_v4()));
+    fs::create_dir(&work_dir).map_err(|e| e.to_string())?;
+    let _scratch = crate::render_probe::Scratch(work_dir.clone());
     let mut out_files = Vec::with_capacity(winners.len());
 
     for (idx, sec) in winners.iter().enumerate() {
-        let tmp_src = paths.temp.join(format!("wp_src_{}_{idx}.png", uuid::Uuid::new_v4()));
+        if cancel.load(std::sync::atomic::Ordering::SeqCst) { return Err("cancelled".into()); }
+        let tmp_src = work_dir.join(format!("wp_src_{}_{idx}.png", uuid::Uuid::new_v4()));
         let ext_res = proc::command(&ffmpeg)
             .args([
                 "-hide_banner",
@@ -972,6 +973,7 @@ pub fn export_live_wallpaper(
     duration_sec: f64,
     parent_dir: &Path,
     en: bool,
+    cancel: &AtomicBool,
 ) -> Result<LiveWallpaperResult, String> {
     let ffmpeg = paths.ffmpeg_exe();
     let ffprobe = paths.ffprobe_exe();
@@ -987,16 +989,17 @@ pub fn export_live_wallpaper(
     let raw_dur = duration_sec.clamp(4.0, 12.0);
     let fade_d = 0.8_f64;
     let uid = uuid::Uuid::new_v4().to_string();
-    let seg_in = paths.temp.join(format!("lwp_in_{uid}.mkv"));
-    let seg_aji = paths.temp.join(format!("lwp_aji_{uid}.mkv"));
-    let conf = paths.temp.join(format!("lwp_{uid}.conf"));
+    let work_dir = paths.temp.join(format!("wallpaper_{uid}"));
+    fs::create_dir(&work_dir).map_err(|e| e.to_string())?;
+    let _scratch = crate::render_probe::Scratch(work_dir.clone());
+    let seg_in = work_dir.join("input.mkv");
+    let seg_aji = work_dir.join("stage.mkv");
+    let conf = work_dir.join("stage.conf");
 
-    let (raw_sw, raw_sh) = media.video.as_ref().map(|v| (v.width, v.height)).unwrap_or((0, 0));
     let mut pre_vfs = crate::jobs::pre_vf_parts(render, media, render.color_mode == "tonemap_sdr" && engine::is_hdr_media(media));
-    let _ = (raw_sw, raw_sh);
     pre_vfs.push("format=yuv420p10le".into());
 
-    let cut = proc::std_command(&ffmpeg)
+    let cut = proc::cancellable_status(proc::std_command(&ffmpeg)
         .args([
             "-hide_banner",
             "-loglevel",
@@ -1020,11 +1023,9 @@ pub fn export_live_wallpaper(
             "3",
             &seg_in.to_string_lossy(),
         ])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !cut.status.success() {
-        let _ = fs::remove_file(&seg_in);
-        return Err(String::from_utf8_lossy(&cut.stderr).trim().to_string());
+        , cancel)?;
+    if !cut.success() {
+        return Err("FFmpeg wallpaper cut failed".into());
     }
 
     let sub_media = probe::probe(&ffprobe, &seg_in, en).map_err(|e| {
@@ -1051,15 +1052,15 @@ pub fn export_live_wallpaper(
         let _ = fs::remove_file(&seg_in);
         return Err(pl.errors.join("; "));
     }
-    let _ = fs::write(&conf, engine::conf_ini(&wp_render, app_cfg, &sub_media, &pl.backend));
+    let _ = fs::write(&conf, engine::conf_ini(&wp_render, app_cfg, &sub_media, &pl.backend, pl.native_fp8));
     let inv = engine::aji_args(&wp_render, app_cfg, &sub_media, &pl, paths, &seg_in, &seg_aji, &conf, true);
     crate::components::require_runtime(&aji, en)?;
-    let aji_res = proc::std_command(&aji).args(&inv.args).output().map_err(|e| e.to_string())?;
+    let aji_res = proc::cancellable_status(proc::std_command(&aji).args(&inv.args), cancel);
     let _ = fs::remove_file(&seg_in);
     let _ = fs::remove_file(&conf);
-    if !aji_res.status.success() {
+    if !aji_res.as_ref().is_ok_and(|s| s.success()) {
         let _ = fs::remove_file(&seg_aji);
-        return Err(String::from_utf8_lossy(&aji_res.stderr).lines().last().unwrap_or("aji_encode failed").to_string());
+        return Err(aji_res.err().unwrap_or_else(|| "aji_encode failed".into()));
     }
 
     let stem = Path::new(&media.path)
@@ -1111,10 +1112,10 @@ pub fn export_live_wallpaper(
     }
     enc_args.extend(["-movflags".into(), "+faststart".into(), out_mp4.to_string_lossy().into_owned()]);
 
-    let mux = proc::std_command(&ffmpeg).args(&enc_args).output().map_err(|e| e.to_string())?;
+    let mux = proc::cancellable_status(proc::std_command(&ffmpeg).args(&enc_args), cancel);
     let _ = fs::remove_file(&seg_aji);
-    if !mux.status.success() {
-        return Err(String::from_utf8_lossy(&mux.stderr).trim().to_string());
+    if !mux?.success() {
+        return Err("FFmpeg wallpaper export failed".into());
     }
 
     if let Ok(jpg) = crate::preview::extract_ffmpeg_jpeg(&ffmpeg, &out_mp4, 1.0, 640, en) {
@@ -1135,7 +1136,7 @@ pub fn export_live_wallpaper(
     let _ = atomic_write(&project_json, serde_json::to_string_pretty(&we_proj).unwrap_or_default().as_bytes());
 
     let lively = serde_json::json!({
-        "AppVersion": "1.1.0",
+        "AppVersion": env!("CARGO_PKG_VERSION"),
         "Title": clean_title,
         "Thumbnail": "preview.jpg",
         "Preview": "wallpaper.mp4",
@@ -1153,3 +1154,38 @@ pub fn export_live_wallpaper(
     })
 }
 
+
+fn clip_path(dir: &Path, stem: &str, role: &str) -> std::path::PathBuf {
+    for index in 1u64.. {
+        let suffix = if index == 1 { String::new() } else { format!("_{index}") };
+        let path = dir.join(format!("{stem} [{role}{suffix}].mkv"));
+        if !path.exists() { return path; }
+    }
+    unreachable!()
+}
+
+fn accepted_metrics(ssim: Option<f64>, psnr: Option<f64>, goal: Option<f64>, vmaf: Option<f64>) -> Option<(f64, f64)> {
+    let pair = (ssim.filter(|x| x.is_finite())?, psnr.filter(|x| x.is_finite())?);
+    match goal {
+        Some(target) => (vmaf.filter(|x| x.is_finite())? >= target).then_some(pair),
+        None => (pair.0 >= 0.985 && pair.1 >= 41.5).then_some(pair),
+    }
+}
+
+#[test]
+fn missing_metrics_never_pass() {
+    assert!(accepted_metrics(None,Some(43.),None,None).is_none());
+    assert!(accepted_metrics(Some(1.),None,None,None).is_none());
+    assert!(accepted_metrics(Some(1.),Some(45.),Some(95.),None).is_none());
+    assert!(accepted_metrics(Some(1.),Some(45.),Some(95.),Some(96.)).is_some());
+}
+
+#[test]
+fn oped_names_are_independent() {
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(clip_path(&dir,"a","OP"),b"1").unwrap();
+    assert_eq!(clip_path(&dir,"a","OP"),dir.join("a [OP_2].mkv"));
+    assert_eq!(clip_path(&dir,"a","ED"),dir.join("a [ED].mkv"));
+    let _=fs::remove_dir_all(dir);
+}

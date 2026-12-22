@@ -223,7 +223,7 @@ fn has_timed_tracks(media: &MediaInfo) -> bool {
 pub(crate) fn timeline_problem(r: &RenderSettings, media: &MediaInfo, timed: bool, en: bool) -> Option<String> {
     if !timed { return None; }
     let trim = r.trim_enabled && (r.trim_start_sec > 0.001 || r.trim_end_sec > 0.001
-        || r.multi_trim_ranges.iter().any(|range| range.end_sec > range.start_sec));
+        || !r.multi_trim_ranges.is_empty());
     if trim || r.scene_cut_mode == "clips" {
         return Some(if en {
             "Trimming or exporting scene clips changes the video timeline. Turn it off to preserve the original audio, subtitles and chapter timing."
